@@ -45,3 +45,9 @@ docs/Zenless-Zone-Zero-Studio-Display-XDR.md
 
 # Editor files
 .vscode/
+
+# Made again by the tools, or by macOS and Windows themselves.
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
