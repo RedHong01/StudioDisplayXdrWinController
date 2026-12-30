@@ -1,8 +1,10 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [switch]$Apply,
     [switch]$EnsureBootCampMonitorDriver,
     [switch]$RestartAppleUsb4Router,
+    [switch]$RecoverXdrNativeHdr,
+    [switch]$MonitorOnly,
     [string]$Reason = "manual",
     [string]$LogPath
 )
@@ -11,6 +13,7 @@ $ErrorActionPreference = "Stop"
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
 
 $scriptRoot = $PSScriptRoot
 $reportsRoot = Join-Path $scriptRoot "reports"
@@ -18,6 +21,185 @@ $integratedRepairScript = Join-Path $scriptRoot "Repair-StudioDisplayIntegrated.
 $externalModeRepairScript = Join-Path $scriptRoot "Repair-StudioDisplayExternalMode.ps1"
 $fastFallbackStateFile = Join-Path $scriptRoot "StudioDisplayFastVisibleFallbackState.json"
 $powershellExe = if (Test-Path -LiteralPath (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe")) { Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe" } else { Join-Path $PSHOME "powershell.exe" }
+. (Join-Path $scriptRoot "StudioDisplayRepairStatus.ps1")
+$hdrSettingsGuidance = "在 Windows 设置的「屏幕」中选中外屏，打开「HDR」，再从显示器列表选择「StudioDisplay」查看 HDR 开关。"
+
+function Format-RepairMonitorTime {
+    param([object]$Value)
+
+    $timestamp = [DateTimeOffset]::MinValue
+    if ([DateTimeOffset]::TryParse([string]$Value, [ref]$timestamp)) {
+        return $timestamp.ToLocalTime().ToString("MM-dd HH:mm:ss")
+    }
+    return ""
+}
+
+function Show-StudioDisplayRepairMonitor {
+    param([string]$SpecificLogPath)
+
+    $window = [System.Windows.Forms.Form]::new()
+    $window.Text = "Studio Display XDR 修复进度"
+    $window.StartPosition = "CenterScreen"
+    $window.AutoScaleMode = "Dpi"
+    $window.ClientSize = [System.Drawing.Size]::new(660, 460)
+    $window.MinimumSize = [System.Drawing.Size]::new(530, 420)
+    $window.Font = [System.Drawing.Font]::new("Microsoft YaHei UI", 10)
+    $window.BackColor = [System.Drawing.SystemColors]::Window
+
+    $currentStage = [System.Windows.Forms.Label]::new()
+    $currentStage.Text = "暂无修复进度"
+    $currentStage.Font = [System.Drawing.Font]::new($window.Font.FontFamily, 15, [System.Drawing.FontStyle]::Bold)
+    $currentStage.SetBounds(24, 24, 530, 32)
+    $currentStage.AutoEllipsis = $true
+    $currentStage.Anchor = "Top,Left,Right"
+
+    $percentLabel = [System.Windows.Forms.Label]::new()
+    $percentLabel.Text = "—"
+    $percentLabel.Font = $currentStage.Font
+    $percentLabel.TextAlign = "MiddleRight"
+    $percentLabel.SetBounds(562, 24, 74, 32)
+    $percentLabel.Anchor = "Top,Right"
+
+    $progressBar = [System.Windows.Forms.ProgressBar]::new()
+    $progressBar.AccessibleName = "修复进度"
+    $progressBar.SetBounds(24, 62, 612, 14)
+    $progressBar.Anchor = "Top,Left,Right"
+
+    $statusLabel = [System.Windows.Forms.Label]::new()
+    $statusLabel.Text = "待命"
+    $statusLabel.ForeColor = [System.Drawing.SystemColors]::GrayText
+    $statusLabel.SetBounds(24, 89, 612, 24)
+    $statusLabel.Anchor = "Top,Left,Right"
+
+    $descriptionBox = [System.Windows.Forms.TextBox]::new()
+    $descriptionBox.AccessibleName = "当前阶段说明"
+    $descriptionBox.Multiline = $true
+    $descriptionBox.ReadOnly = $true
+    $descriptionBox.BorderStyle = "None"
+    $descriptionBox.ScrollBars = "Vertical"
+    $descriptionBox.BackColor = $window.BackColor
+    $descriptionBox.Text = "开始修复后，这里会显示当前步骤和检查结果。"
+    $descriptionBox.SetBounds(24, 120, 612, 76)
+    $descriptionBox.Anchor = "Top,Left,Right"
+
+    $historyLabel = [System.Windows.Forms.Label]::new()
+    $historyLabel.Text = "修复记录"
+    $historyLabel.AutoSize = $true
+    $historyLabel.Location = [System.Drawing.Point]::new(24, 207)
+
+    $historyBox = [System.Windows.Forms.TextBox]::new()
+    $historyBox.AccessibleName = $historyLabel.Text
+    $historyBox.Multiline = $true
+    $historyBox.ReadOnly = $true
+    $historyBox.ScrollBars = "Vertical"
+    $historyBox.BackColor = $window.BackColor
+    $historyBox.Text = "暂无记录"
+    $historyBox.SetBounds(24, 236, 612, 163)
+    $historyBox.Anchor = "Top,Bottom,Left,Right"
+
+    $close = [System.Windows.Forms.Button]::new()
+    $close.Text = "关闭"
+    $close.DialogResult = "Cancel"
+    $close.SetBounds(552, 416, 84, 28)
+    $close.Anchor = "Bottom,Right"
+    $window.CancelButton = $close
+    $close.Add_Click({ $window.Close() })
+
+    $display = @{ LastSnapshotText = $null; LogPath = $null }
+    $openLog = [System.Windows.Forms.Button]::new()
+    $openLog.Text = "打开修复日志"
+    $openLog.SetBounds(24, 416, 134, 28)
+    $openLog.Anchor = "Bottom,Left"
+    $openLog.Enabled = $false
+    $openLog.Add_Click({
+        if ($display.LogPath -and (Test-Path -LiteralPath $display.LogPath -PathType Leaf)) {
+            Start-Process -FilePath "notepad.exe" -ArgumentList ('"{0}"' -f $display.LogPath) -ErrorAction SilentlyContinue
+        }
+    })
+    $openSettings = [System.Windows.Forms.Button]::new()
+    $openSettings.Text = "打开 Windows 显示设置"
+    $openSettings.AccessibleDescription = $hdrSettingsGuidance
+    $openSettings.SetBounds(170, 416, 178, 28)
+    $openSettings.Anchor = "Bottom,Left"
+    $openSettings.Visible = $false
+    $openSettings.Add_Click({ Start-Process "ms-settings:display" })
+    $window.Controls.AddRange(@($currentStage, $percentLabel, $progressBar, $statusLabel,
+        $descriptionBox, $historyLabel, $historyBox, $openLog, $openSettings, $close))
+
+    $snapshotArguments = @{ InstallRoot = $scriptRoot }
+    if ($SpecificLogPath) { $snapshotArguments.LogPath = $SpecificLogPath }
+    $refresh = {
+        try {
+            $snapshot = Get-StudioDisplayRepairProgress @snapshotArguments
+            if (-not $snapshot) { return }
+            $snapshotText = $snapshot | ConvertTo-Json -Depth 6 -Compress
+            if ($snapshotText -eq $display.LastSnapshotText) { return }
+        }
+        catch {
+            # Keep the last complete snapshot if the writer is replacing the file.
+            return
+        }
+
+        $status = switch ([string]$snapshot.Status) {
+            "Running" { "进行中" }
+            "Waiting" { "等待中" }
+            "Succeeded" { "已完成" }
+            "Failed" { "修复未完成" }
+            "Idle" { "待命" }
+            default { [string]$snapshot.Status }
+        }
+        $percent = 0
+        $hasPercent = [int]::TryParse([string]$snapshot.Percent, [ref]$percent)
+        $percent = [Math]::Max(0, [Math]::Min(100, $percent))
+        $stamp = Format-RepairMonitorTime -Value $snapshot.UpdatedAt
+
+        $currentStage.Text = if ($snapshot.Stage) { [string]$snapshot.Stage } else { "暂无修复进度" }
+        $progressBar.Value = $percent
+        $percentLabel.Text = if ($hasPercent) { "$percent%" } else { "—" }
+        $statusLabel.Text = if ($stamp) { "$status  ·  更新于 $stamp" } else { $status }
+        $succeeded = $snapshot.Status -eq "Succeeded"
+        $openSettings.Visible = $succeeded
+        $descriptionBox.Text = if ($succeeded) {
+            (@($hdrSettingsGuidance, [string]$snapshot.Description) | Where-Object { $_ }) -join "`r`n`r`n"
+        } elseif ($snapshot.Description) { [string]$snapshot.Description } else { "暂无阶段说明。" }
+        $display.LogPath = [string]$snapshot.LogPath
+        $openLog.Enabled = [bool]($display.LogPath -and (Test-Path -LiteralPath $display.LogPath -PathType Leaf))
+
+        $history = foreach ($entry in $snapshot.History) {
+            if (-not $entry.Stage) { continue }
+            $when = Format-RepairMonitorTime -Value $entry.UpdatedAt
+            $heading = @($when, [string]$entry.Stage) -join "  "
+            if ($entry.Description) { "$heading`r`n$($entry.Description)" } else { $heading }
+        }
+        $historyText = if ($history) { $history -join "`r`n`r`n" } else { "暂无记录" }
+        if ($historyText -ne $historyBox.Text) {
+            $historyBox.Text = $historyText
+            $historyBox.SelectionStart = $historyBox.TextLength
+            $historyBox.ScrollToCaret()
+        }
+        $display.LastSnapshotText = $snapshotText
+    }
+
+    $monitorTimer = [System.Windows.Forms.Timer]::new()
+    $monitorTimer.Interval = 700
+    $monitorTimer.Add_Tick($refresh)
+    $window.Add_Shown({
+        & $refresh
+        $monitorTimer.Start()
+    })
+    try {
+        [void]$window.ShowDialog()
+    }
+    finally {
+        $monitorTimer.Dispose()
+        $window.Dispose()
+    }
+}
+
+if ($MonitorOnly) {
+    Show-StudioDisplayRepairMonitor -SpecificLogPath $LogPath
+    return
+}
 
 if (-not $LogPath) {
     New-Item -ItemType Directory -Force -Path $reportsRoot -ErrorAction SilentlyContinue | Out-Null
@@ -43,7 +225,8 @@ function Start-ElevatedProgressHost {
     foreach ($switchName in @(
             "Apply",
             "EnsureBootCampMonitorDriver",
-            "RestartAppleUsb4Router"
+            "RestartAppleUsb4Router",
+            "RecoverXdrNativeHdr"
         )) {
         if ((Get-Variable -Name $switchName -ValueOnly)) {
             $arguments += "-$switchName"
@@ -69,24 +252,6 @@ if ($Apply -and -not (Test-IsAdministrator)) {
     }
 }
 
-function Get-RepairStage {
-    param([string]$Text)
-
-    if ($Text -match 'Integrated repair finished successfully') { return @{ Percent = 100; Label = "完成：5K/HDR/亮度管线已验证" } }
-    if ($Text -match 'Integrated repair finished, but') { return @{ Percent = 100; Label = "完成：需要查看日志里的剩余阻塞" } }
-    if ($Text -match 'brightness HID get|Brightness validation') { return @{ Percent = 94; Label = "验证亮度 HID 和按键桥" } }
-    if ($Text -match 'advanced color validation') { return @{ Percent = 88; Label = "验证 Windows HDR / Advanced Color 状态" } }
-    if ($Text -match 'HDR state repair') { return @{ Percent = 78; Label = "请求 Windows HDR 状态" } }
-    if ($Text -match 'Apple USB/HID interface repair') { return @{ Percent = 68; Label = "修复 Apple USB/HID 控制接口" } }
-    if ($Text -match 'link refresh|USB4|PnP|router') { return @{ Percent = 56; Label = "刷新 Thunderbolt/USB4 链路和模式表" } }
-    if ($Text -match 'external-only topology repair') { return @{ Percent = 42; Label = "切换 Studio Display XDR 为唯一显示器" } }
-    if ($Text -match 'Boot Camp-style monitor driver') { return @{ Percent = 30; Label = "检查 Boot Camp-style 5K60 兜底驱动" } }
-    if ($Text -match 'Brightness preflight|Stopping .*Brightness|brightness services would be paused') { return @{ Percent = 18; Label = "暂停亮度组件，避免和显示修复互相抢状态" } }
-    if ($Text -match 'resolution ladder') { return @{ Percent = 10; Label = "检查 5K/刷新率阶梯" } }
-    if ($Text -match 'Studio Display integrated repair started') { return @{ Percent = 5; Label = "启动统一修复管线" } }
-    return @{ Percent = 3; Label = "等待修复进程启动" }
-}
-
 function Start-IntegratedRepair {
     if (-not (Test-Path -LiteralPath $integratedRepairScript)) {
         throw "Integrated repair script is missing: $integratedRepairScript"
@@ -110,6 +275,9 @@ function Start-IntegratedRepair {
 
     if ($RestartAppleUsb4Router) {
         $arguments += "-RestartAppleUsb4Router"
+    }
+    if ($RecoverXdrNativeHdr) {
+        $arguments += @("-RecoverXdrNativeHdr", "-RequireConfirmedXdr")
     }
 
     return Start-Process -FilePath $powershellExe -WorkingDirectory $scriptRoot -WindowStyle Hidden -ArgumentList $arguments -PassThru
@@ -160,7 +328,7 @@ $stageLabel.Location = New-Object System.Drawing.Point(26, 92)
 $progress = New-Object System.Windows.Forms.ProgressBar
 $progress.Minimum = 0
 $progress.Maximum = 100
-$progress.Value = 3
+$progress.Value = 0
 $progress.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous
 $progress.Location = New-Object System.Drawing.Point(28, 122)
 $progress.Size = New-Object System.Drawing.Size(650, 24)
@@ -182,11 +350,13 @@ $closeButton.Add_Click({ $form.Close() })
 
 $fallbackButton = New-Object System.Windows.Forms.Button
 $fallbackButton.Text = "先显示 fallback (Space)"
+$fallbackButton.Visible = -not $RecoverXdrNativeHdr
 $fallbackButton.Location = New-Object System.Drawing.Point(402, 286)
 $fallbackButton.Size = New-Object System.Drawing.Size(176, 28)
 
 $hint = New-Object System.Windows.Forms.Label
-$hint.Text = "建立 Boot Camp-style 身份时会有声音提示；如果暂时只想先恢复可见画面，按 Space 进入快速 fallback。"
+$hint.Text = if ($RecoverXdrNativeHdr) { "正在恢复原生 HDR。重新连接显示链路期间屏幕可能短暂黑屏。" }
+    else { "按 Space 可以暂停等待，先恢复可见的兼容显示模式。" }
 $hint.Font = New-Object System.Drawing.Font("Segoe UI", 8)
 $hint.AutoSize = $true
 $hint.Location = New-Object System.Drawing.Point(28, 292)
@@ -222,15 +392,16 @@ function Write-FastFallbackState {
 }
 
 function Start-FastVisibleFallback {
-    if ($script:fastFallbackRequested) {
+    if ($RecoverXdrNativeHdr -or $script:fastFallbackRequested) {
         return
     }
 
     $script:fastFallbackRequested = $true
     $fallbackButton.Enabled = $false
     $stageLabel.Text = "用户按下 Space：停止等待 Boot Camp-style HDR，先恢复可见 fallback"
-    $hint.Text = '正在切换快速可见 fallback。之后可从托盘点击「重建 Boot Camp-style 5K60 HDR 管线」重新走完整 HDR 管线。'
-    $progress.Value = 18
+    $hint.Text = '正在切换兼容显示模式。之后可从托盘选择「恢复 XDR 原生 HDR 与 5K60」。'
+    $progress.Style = "Marquee"
+    $progress.MarqueeAnimationSpeed = 35
     Play-RepairAudioFeedback -Kind Fallback
     Write-FastFallbackState -Status "Requested" -Message "User requested fast visible fallback with Space."
 
@@ -244,6 +415,8 @@ function Start-FastVisibleFallback {
 
     if (-not (Test-Path -LiteralPath $externalModeRepairScript)) {
         $stageLabel.Text = "快速 fallback 失败：缺少 Repair-StudioDisplayExternalMode.ps1"
+        $progress.Style = "Continuous"
+        $progress.Value = 0
         Write-FastFallbackState -Status "Failed" -Message "External mode repair script missing."
         Play-RepairAudioFeedback -Kind Warning
         $closeButton.Enabled = $true
@@ -272,6 +445,8 @@ function Start-FastVisibleFallback {
     }
     catch {
         $stageLabel.Text = "快速 fallback 启动失败：$($_.Exception.Message)"
+        $progress.Style = "Continuous"
+        $progress.Value = 0
         Write-FastFallbackState -Status "Failed" -Message $_.Exception.Message
         Play-RepairAudioFeedback -Kind Warning
         $closeButton.Enabled = $true
@@ -290,7 +465,7 @@ $script:lastAudioFeedbackAt = [DateTime]::MinValue
 $fallbackButton.Add_Click({ Start-FastVisibleFallback })
 $form.Add_KeyDown({
     param($sender, $eventArgs)
-    if ($eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::Space) {
+    if ($fallbackButton.Visible -and $eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::Space) {
         $eventArgs.Handled = $true
         Start-FastVisibleFallback
     }
@@ -302,13 +477,15 @@ $timer.Add_Tick({
             if ($script:fastFallbackProcess -and $script:fastFallbackProcess.HasExited) {
                 $script:finished = $true
                 $closeButton.Enabled = $true
-                $progress.Value = 100
+                $progress.Style = "Continuous"
                 if ($script:fastFallbackProcess.ExitCode -eq 0) {
-                    $stageLabel.Text = "快速可见 fallback 已执行。需要 HDR 时请从托盘重建 Boot Camp-style 5K60 HDR 管线。"
+                    $progress.Value = 100
+                    $stageLabel.Text = "已切换兼容显示模式。需要 HDR 时请从托盘选择「恢复 XDR 原生 HDR 与 5K60」。"
                     Write-FastFallbackState -Status "Completed" -Message "Fast visible fallback completed."
                     Play-RepairAudioFeedback -Kind Done
                 }
                 else {
+                    $progress.Value = 0
                     $stageLabel.Text = "快速 fallback 退出：ExitCode=$($script:fastFallbackProcess.ExitCode)，请查看日志"
                     Write-FastFallbackState -Status "Failed" -Message "Fast visible fallback exited with code $($script:fastFallbackProcess.ExitCode)."
                     Play-RepairAudioFeedback -Kind Warning
@@ -324,18 +501,27 @@ $timer.Add_Tick({
             Play-RepairAudioFeedback -Kind Progress
         }
 
-        $text = ""
         if (Test-Path -LiteralPath $LogPath) {
             $lines = @(Get-Content -LiteralPath $LogPath -Tail 24 -ErrorAction SilentlyContinue)
             $text = $lines -join "`r`n"
-            $logBox.Text = $text
-            $logBox.SelectionStart = $logBox.TextLength
-            $logBox.ScrollToCaret()
+            if ($logBox.Text -ne $text) {
+                $logBox.Text = $text
+                $logBox.SelectionStart = $logBox.TextLength
+                $logBox.ScrollToCaret()
+            }
         }
 
-        $stage = Get-RepairStage -Text $text
-        $progress.Value = [Math]::Min([Math]::Max([int]$stage.Percent, $progress.Minimum), $progress.Maximum)
-        $stageLabel.Text = $stage.Label
+        $running = $script:repairProcess -and -not $script:repairProcess.HasExited
+        try {
+            $stage = Get-StudioDisplayRepairProgress -InstallRoot $scriptRoot -LogPath $LogPath -RunningHint:$running
+        }
+        catch {
+            $stage = $null
+        }
+        if ($stage -and $stage.Status -ne "Idle") {
+            $progress.Value = [Math]::Max(0, [Math]::Min(100, [int]$stage.Percent))
+            $stageLabel.Text = "$($stage.Stage)  $($progress.Value)%"
+        }
 
         $now = Get-Date
         if (($now - $script:lastAudioFeedbackAt).TotalSeconds -ge 12 -and -not $script:finished) {
@@ -343,17 +529,23 @@ $timer.Add_Tick({
             Play-RepairAudioFeedback -Kind Progress
         }
 
-        if ($stage.Percent -ge 100) {
+        if ($stage -and $stage.Status -in @("Succeeded", "Failed")) {
             $script:finished = $true
             $closeButton.Enabled = $true
-            Play-RepairAudioFeedback -Kind Done
+            if ($stage.Status -eq "Succeeded") {
+                $fallbackButton.Visible = $false
+                $hint.Text = $hdrSettingsGuidance
+            }
+            Play-RepairAudioFeedback -Kind $(if ($stage.Status -eq "Succeeded") { "Done" } else { "Warning" })
             $timer.Stop()
         }
-        elseif ($script:repairProcess -and $script:repairProcess.HasExited) {
+        elseif ($script:repairProcess -and -not $running) {
             $script:finished = $true
             $closeButton.Enabled = $true
-            $progress.Value = 100
-            if ($script:repairProcess.ExitCode -eq 0) {
+            if ($stage -and $stage.Status -eq "Waiting") {
+                $stageLabel.Text = "$($stage.Stage)  $($progress.Value)%"
+            }
+            elseif ($script:repairProcess.ExitCode -eq 0) {
                 $stageLabel.Text = "修复进程已退出，但日志没有写入完成标记；请查看日志确认最后阶段"
             }
             else {

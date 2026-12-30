@@ -279,23 +279,30 @@ This repo currently uses:
 That keeps reconnect behavior conservative while reducing extra fullscreen-exit
 flash.
 
-The tray UI intentionally keeps one safe repair entry visible:
-`重建 Boot Camp-style 5K60 HDR 管线`. Lower-level user-safe actions are grouped into
-`亮度控制`, `HDR/亮度`, and `高级/诊断`. Direct external-only/link-refresh tray
-buttons were removed because running them separately can race the unified
-topology, 5K ladder, HDR, and brightness order. The installed controller and
-release package expose one working recovery path: Boot Camp-style `MS_0001`
-identity, USB4 retrain, HDR gate, and brightness validation.
+Use the tray action `恢复 XDR 原生 HDR 与 5K60` for an XDR that has a 5K desktop
+but has lost HDR. Click the status or progress bar to see the current step,
+completed steps and the repair log. A verified Thunderbolt disconnect and
+reconnect can start the same recovery automatically.
 
-During a manual pipeline rebuild, the progress window plays periodic system
-sounds so the user still gets feedback if the display is temporarily blank. If
-the user presses `Space`, the progress host stops waiting for the full
-Boot Camp-style HDR identity and applies a quick visible external fallback
-instead. That fallback is deliberately not counted as HDR success; use the tray
-entry above to rebuild the full 5K60 HDR pipeline afterward. While that temporary
-fallback marker is present, the tray relabels the main action to
-`从 fallback 重建 Boot Camp-style 5K60 HDR 管线` and keeps the degraded status visible
-until independent probes confirm 5K60, HDR, and brightness again.
+During the November 29, 2026 test, the fallback monitor `MS_0001` ran at
+5120 × 2880 at 60 Hz with wide color. A graphics refresh changed the Windows
+adapter and display target assigned to the same XDR and briefly activated the
+laptop panel. The controller now follows those changes using the XDR monitor
+interface, USB device identity and USB4 device router. It restores external-only
+projection before continuing. It backs up the fallback EDID before monitor
+re-enumeration and restores it if the repair fails and the original target is available.
+
+After the XDR device router restarted, Windows reported the native Apple
+monitor `APPAE3A` with HDR active. This took one round on November 29 and two
+on August 5. The controller allows up to two rounds, checks after each step
+and stops once HDR returns. The November run also verified 5K60 and hardware
+brightness. Windows and the Apple USB hub received no restart command.
+
+Windows Settings shows HDR for the display selected on the page. In the
+November test, Settings selected the inactive laptop panel even though only
+the external display was active. Selecting `StudioDisplay` on the HDR page
+showed the enabled switch immediately. Use the display name when checking
+the result because Windows can assign different screen numbers after reconnects.
 
 When the repair is launched manually from the tray, the controller first
 summarizes the missing conditions. If only the brightness workers are stopped,

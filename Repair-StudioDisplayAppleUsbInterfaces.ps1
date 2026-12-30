@@ -11,7 +11,6 @@ $ErrorActionPreference = "Continue"
 $appleDisplayUsbPattern = 'VID_05AC&PID_1114|VID_05AC&PID_1116'
 $powershellExe = if (Test-Path -LiteralPath (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe")) { Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe" } else { Join-Path $PSHOME "powershell.exe" }
 $usbRepairRebootRequiredExitCode = 6
-$script:appleUsbRebootRequired = $false
 
 function Write-UsbRepairLog {
     param([string]$Message)
@@ -57,53 +56,60 @@ function Start-ElevatedSelf {
     Start-Process -FilePath $powershellExe -Verb RunAs -ArgumentList $arguments -ErrorAction Stop
 }
 
-function Get-DevicePropertyData {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$InstanceId,
-        [Parameter(Mandatory = $true)]
-        [string]$KeyName
-    )
-
-    try {
-        $property = Get-PnpDeviceProperty -InstanceId $InstanceId -KeyName $KeyName -ErrorAction Stop
-        return $property.Data
-    }
-    catch {
-        return $null
-    }
-}
-
 function Get-AppleDisplayUsbDeviceState {
     try {
-        return @(
+        $devices = @(
             Get-PnpDevice -PresentOnly -ErrorAction Stop |
                 Where-Object { $_.InstanceId -match $appleDisplayUsbPattern } |
-                Sort-Object InstanceId |
-                ForEach-Object {
-                    $parent = Get-DevicePropertyData -InstanceId $_.InstanceId -KeyName "DEVPKEY_Device_Parent"
-                    $driverProblem = Get-DevicePropertyData -InstanceId $_.InstanceId -KeyName "DEVPKEY_Device_DriverProblemDesc"
-                    $driverInf = Get-DevicePropertyData -InstanceId $_.InstanceId -KeyName "DEVPKEY_Device_DriverInfPath"
-                    $service = Get-DevicePropertyData -InstanceId $_.InstanceId -KeyName "DEVPKEY_Device_Service"
-                    [pscustomobject]@{
-                        Class = $_.Class
-                        FriendlyName = $_.FriendlyName
-                        InstanceId = $_.InstanceId
-                        Status = $_.Status
-                        Problem = $_.Problem
-                        ConfigManagerErrorCode = $_.ConfigManagerErrorCode
-                        Parent = $parent
-                        Service = $service
-                        DriverInfPath = $driverInf
-                        DriverProblemDesc = $driverProblem
-                        NeedsRestart = ($_.Status -ne "OK" -or $_.Problem -and $_.Problem -ne "CM_PROB_NONE")
-                    }
-                }
+                Sort-Object InstanceId
         )
     }
     catch {
-        Write-UsbRepairLog "Get-PnpDevice failed: $($_.Exception.Message)"
-        return @()
+        Write-UsbRepairLog "Could not verify USB/HID interface state. Get-PnpDevice failed: $($_.Exception.Message)"
+        exit 4
+    }
+    if ($devices.Count -eq 0) {
+        Write-UsbRepairLog "No present Apple Studio Display USB/HID interfaces were found. Interface health could not be verified."
+        exit 2
+    }
+
+    $keys = @('DEVPKEY_Device_Parent', 'DEVPKEY_Device_DriverProblemDesc', 'DEVPKEY_Device_DriverInfPath', 'DEVPKEY_Device_Service')
+    foreach ($device in $devices) {
+        # Query optional details together on the exact CIM device already enumerated.
+        # A missing property leaves only that field blank. Status comes from Get-PnpDevice.
+        $details = @{}
+        try {
+            $properties = @(Get-PnpDeviceProperty -InputObject $device -KeyName $keys -ErrorAction SilentlyContinue)
+        }
+        catch {
+            $properties = @()
+        }
+        foreach ($property in $properties) {
+            if ($property.KeyName) { $details[$property.KeyName] = $property.Data }
+        }
+        # Keep upstream recovery available if a composite only accepts the parent key on its own.
+        if (-not $details['DEVPKEY_Device_Parent'] -and $device.InstanceId -match '^USB\\VID_05AC&PID_(1114|1116)\\') {
+            try {
+                $parentProperty = Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName 'DEVPKEY_Device_Parent' -ErrorAction Stop
+                $details['DEVPKEY_Device_Parent'] = $parentProperty.Data
+            }
+            catch {
+                Write-UsbRepairLog "Could not resolve the parent for $($device.InstanceId): $($_.Exception.Message)"
+            }
+        }
+        [pscustomobject]@{
+            Class = $device.Class
+            FriendlyName = $device.FriendlyName
+            InstanceId = $device.InstanceId
+            Status = $device.Status
+            Problem = $device.Problem
+            ConfigManagerErrorCode = $device.ConfigManagerErrorCode
+            Parent = $details['DEVPKEY_Device_Parent']
+            Service = $details['DEVPKEY_Device_Service']
+            DriverInfPath = $details['DEVPKEY_Device_DriverInfPath']
+            DriverProblemDesc = $details['DEVPKEY_Device_DriverProblemDesc']
+            NeedsRestart = ($device.Status -ne "OK" -or ($device.Problem -and $device.Problem -ne "CM_PROB_NONE"))
+        }
     }
 }
 
@@ -141,31 +147,12 @@ function Invoke-PnpRestart {
     Write-UsbRepairLog "Restart result for ${Label} $InstanceId`: exitCode=$exitCode"
     $outputText = ($output -join "`n")
     if ($exitCode -eq 3010 -or $outputText -match 'System reboot is needed to complete configuration operations') {
-        $script:appleUsbRebootRequired = $true
         Write-UsbRepairLog "APPLE_USB_REBOOT_REQUIRED=True label='$Label' instanceId='$InstanceId' exitCode=$exitCode"
+        Write-UsbRepairLog "Stopping USB/HID repair immediately. Windows marked this device restart as pending. The last logged device table was captured before this restart."
+        exit $usbRepairRebootRequiredExitCode
     }
 
     return $exitCode
-}
-
-function Stop-IfAppleUsbRebootRequired {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Context
-    )
-
-    if (-not $script:appleUsbRebootRequired) {
-        return
-    }
-
-    Write-UsbRepairLog "Apple USB interface repair stopped after $Context because Windows reported pnputil 3010/reboot-required. Further child/composite/upstream restarts are deferred until a reboot, resume, or full Thunderbolt/USB physical re-enumeration."
-    $current = @(Get-AppleDisplayUsbDeviceState)
-    if ($current.Count -gt 0) {
-        Write-UsbRepairLog "Apple USB interface state at reboot-required stop:"
-        Write-AppleUsbDeviceTable -Devices $current
-    }
-
-    exit $usbRepairRebootRequiredExitCode
 }
 
 function Invoke-PnpScanAndSettle {
@@ -234,10 +221,6 @@ if ($Elevate -and -not (Test-IsAdministrator)) {
 }
 
 $devices = @(Get-AppleDisplayUsbDeviceState)
-if (-not $devices) {
-    Write-UsbRepairLog "No present Apple Studio Display USB/HID interfaces were found."
-    exit 2
-}
 
 $targets = @($devices | Where-Object { $IncludeHealthy -or $_.NeedsRestart })
 Write-UsbRepairLog "Apple USB interface summary:"
@@ -265,7 +248,6 @@ foreach ($device in $targets) {
         $restartFailures++
     }
 }
-Stop-IfAppleUsbRebootRequired -Context "direct interface restart"
 
 Start-Sleep -Seconds 3
 $after = @(Get-AppleDisplayUsbDeviceState)
@@ -295,7 +277,6 @@ if ($remainingFailures.Count -gt 0) {
                 $restartFailures++
             }
         }
-        Stop-IfAppleUsbRebootRequired -Context "composite parent restart"
 
         Invoke-PnpScanAndSettle -Seconds 8
         $after = @(Get-AppleDisplayUsbDeviceState)
@@ -320,7 +301,6 @@ if ($remainingFailures.Count -gt 0) {
                 $restartFailures++
             }
         }
-        Stop-IfAppleUsbRebootRequired -Context "upstream Apple USB parent restart"
 
         Invoke-PnpScanAndSettle -Seconds 12
         $after = @(Get-AppleDisplayUsbDeviceState)

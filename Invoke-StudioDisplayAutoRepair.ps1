@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$Reason = "scheduled hot-plug HDR repair",
     [switch]$ValidateOnly
@@ -38,16 +38,84 @@ $knownGoodStateFile = Join-Path $scriptRoot "StudioDisplayKnownGoodState.json"
 $lastFailureStateFile = Join-Path $scriptRoot "StudioDisplayLastFailureState.json"
 $hdrGateBlockStateFile = Join-Path $scriptRoot "StudioDisplayHdrGateBlockState.json"
 $physicalReenumerationStateFile = Join-Path $scriptRoot "StudioDisplayPhysicalReenumerationState.json"
+$script:reconnectUsedForRepair = $null
 $automationMaintenanceStateFile = Join-Path $scriptRoot "StudioDisplayAutomationMaintenanceState.json"
+$repairStatusScript = Join-Path $scriptRoot "StudioDisplayRepairStatus.ps1"
 $powershellExe = Resolve-StudioDisplayPowerShellExe
 
 New-Item -ItemType Directory -Force -Path $reportsRoot -ErrorAction SilentlyContinue | Out-Null
+
+$recordRepairProgress = -not $ValidateOnly -and (Test-Path -LiteralPath $repairStatusScript)
+if ($recordRepairProgress) {
+    . $repairStatusScript
+}
 
 function Write-AutoRepairLog {
     param([string]$Message)
 
     $line = "{0} {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss.fff"), $Message
     Add-Content -LiteralPath $launcherLog -Value $line -Encoding utf8 -ErrorAction SilentlyContinue
+}
+
+function Write-AutoRepairProgress {
+    param([string]$Status, [int]$Percent, [string]$Stage, [string]$Description)
+
+    if ($recordRepairProgress) {
+        Set-StudioDisplayRepairStatus -Status $Status -Percent $Percent -Stage $Stage -Description $Description
+    }
+}
+
+function Complete-AutoRepairProgress {
+    param([int]$ExitCode)
+
+    if (-not $recordRepairProgress) { return }
+    if ($ExitCode -eq 0) {
+        Write-AutoRepairProgress -Status Succeeded -Percent 100 -Stage "修复完成" -Description "自动任务已验证 XDR 当前工作在 5K、Windows 已发布 5K60 模式、HDR 已启用，并且亮度控制接口可以响应。"
+        return
+    }
+    if ($ExitCode -eq 8) {
+        Write-AutoRepairProgress -Status Waiting -Percent 0 -Stage "等待外屏稳定" -Description "本次检查未能确认 XDR 是当前唯一活动的显示器。Windows 再次识别到稳定的外屏路径后，托盘会继续评估恢复。"
+        return
+    }
+
+    $failure = $null
+    try {
+        if (Test-Path -LiteralPath $lastFailureStateFile) {
+            $savedFailure = Get-Content -LiteralPath $lastFailureStateFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            if ($ExitCode -eq 7 -or $savedFailure.RepairLog -eq $logPath) { $failure = $savedFailure }
+        }
+    }
+    catch {
+        Write-Verbose "Could not read the final repair result: $($_.Exception.Message)"
+    }
+
+    if ($failure -and ($failure.AppleUsbRebootRequired -or $failure.WindowsRestartRequired)) {
+        $description = if ($failure.Current5K -and $failure.FiveK60Enumerated) {
+            "本轮已结束，5K60 已可用，HDR 仍待恢复。Windows 为这次 Apple USB 配置返回了 3010。重新连接雷电线后，控件会再次检查 HDR。"
+        }
+        else {
+            "本轮已结束。Windows 为这次 Apple USB 配置返回了 3010。控件会单独检查 5K60，并在显示器重新连接后复查 HDR。"
+        }
+        Write-AutoRepairProgress -Status Waiting -Percent 0 -Stage "本轮已结束，等待重新连接" -Description $description
+        return
+    }
+    if ($ExitCode -eq 7) {
+        Write-AutoRepairProgress -Status Waiting -Percent 56 -Stage "等待显示器重新连接" -Description "当前 5K60 可以使用。系统需要先重新枚举 XDR 的雷电和 Apple USB 设备，再判断 HDR 是否可以恢复。"
+        return
+    }
+
+    if ($ExitCode -eq 2 -or ($failure -and -not $failure.FiveK60Enumerated)) {
+        Write-AutoRepairProgress -Status Failed -Percent 0 -Stage "未恢复 5K60" -Description "Windows 当前的 5K 输出或 5K60 模式表未通过检查。详细日志记录了显示链路和模式表的最后状态。"
+    }
+    elseif ($ExitCode -eq 3 -or ($failure -and -not $failure.HdrActive)) {
+        Write-AutoRepairProgress -Status Failed -Percent 0 -Stage "HDR 未通过验证" -Description "Windows 仍未进入 HDR 模式。详细日志记录了系统报告的 HDR 能力和 Apple USB 接口状态。"
+    }
+    elseif ($ExitCode -eq 5 -or ($failure -and -not $failure.BrightnessOk)) {
+        Write-AutoRepairProgress -Status Failed -Percent 0 -Stage "亮度控制未通过验证" -Description "显示模式已就绪，XDR 的亮度控制接口未通过读回检查。"
+    }
+    else {
+        Write-AutoRepairProgress -Status Failed -Percent 0 -Stage "修复未通过验证" -Description "自动任务返回退出码 $ExitCode。详细日志记录了最后的检查结果。"
+    }
 }
 
 function Get-AutoRepairSystemBootTime {
@@ -62,6 +130,13 @@ function Get-AutoRepairSystemBootTime {
     }
 
     return [DateTime]::MinValue
+}
+
+function Get-AutoRepairConnectionSnapshot {
+    & {
+        . $brightnessHidScript
+        Get-StudioDisplayConnectionSnapshot
+    }
 }
 
 function Get-AutoRepairStateUpdatedAt {
@@ -91,7 +166,7 @@ function Get-AutoRepairPhysicalReenumerationMarker {
     try {
         $marker = Get-Content -LiteralPath $physicalReenumerationStateFile -Raw -ErrorAction Stop | ConvertFrom-Json
         $markerUpdatedAt = Get-AutoRepairStateUpdatedAt -State $marker
-        if ($markerUpdatedAt -eq [DateTime]::MinValue) {
+        if ($marker.Version -ne 2 -or $markerUpdatedAt -eq [DateTime]::MinValue -or $markerUpdatedAt -gt (Get-Date)) {
             return $null
         }
 
@@ -101,7 +176,7 @@ function Get-AutoRepairPhysicalReenumerationMarker {
         }
 
         $event = [string]$marker.Event
-        if ($event -notmatch 'Disconnected|Reconnected|PowerResume|HdrGateOpened') {
+        if ($event -ne "Reconnected") {
             return $null
         }
 
@@ -140,10 +215,55 @@ function Clear-AutoRepairPhysicalGateIfReenumerated {
         return $false
     }
 
-    Remove-Item -LiteralPath $hdrGateBlockStateFile -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $lastFailureStateFile -Force -ErrorAction SilentlyContinue
+    try {
+        foreach ($path in $hdrGateBlockStateFile, $lastFailureStateFile) {
+            if (Test-Path -LiteralPath $path) {
+                Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+            }
+        }
+    }
+    catch {
+        Write-AutoRepairLog "Could not consume the confirmed reconnect: $($_.Exception.Message)"
+        return $false
+    }
+    $script:reconnectUsedForRepair = $marker
     Write-AutoRepairLog "Cleared HDR physical re-enumeration gate because a Studio Display physical re-enumeration marker is newer than the persisted gate/failure. markerEvent=$($marker.Event) markerUpdatedAt=$($marker.UpdatedAt.ToString('o')) evidenceUpdatedAt=$($latestGateEvidenceAt.ToString('o'))"
     return $true
+}
+
+function Receive-AutoRepairNativeHdrRequest {
+    param([bool]$HdrQueryKnown = $true)
+
+    $marker = Get-AutoRepairPhysicalReenumerationMarker
+    if (-not $marker) { return $false }
+    $ticks = $marker.UpdatedAt.ToUniversalTime().Ticks
+    $path = Join-Path $reportsRoot "StudioDisplayNativeHdrReconnect-$ticks.pending"
+    if (-not [IO.File]::Exists($path)) { return $false }
+    if (-not $HdrQueryKnown) {
+        $script:nativeRequestDeferred = $true
+        Write-AutoRepairLog "The HDR probe was inconclusive. Preserving the pending reconnect request for a stable probe."
+        return $false
+    }
+    $claimed = [IO.Path]::ChangeExtension($path, "claimed")
+    try {
+        [IO.File]::Move($path, $claimed)
+        $request = [IO.File]::ReadAllText($claimed) | ConvertFrom-Json -ErrorAction Stop
+        $connection = Get-AutoRepairConnectionSnapshot
+        if (-not ($Connection.Known -and $Connection.CanSwitch -and $Connection.ExternalOnly -and
+                $request.TargetKey -and $request.TargetKey -eq $Connection.StudioTargetKey -and
+                $request.MonitorDevicePath -and $request.MonitorDevicePath -eq $Connection.StudioMonitorDevicePath)) {
+            $script:nativeRequestDeferred = $true
+            Write-AutoRepairLog "The XDR target changed since the tray requested native HDR recovery. Discarded request for reconnect $ticks."
+            return $false
+        }
+        Write-AutoRepairLog "Claimed native HDR recovery for verified reconnect $ticks, target=$($request.TargetKey)."
+        return $true
+    }
+    catch {
+        $script:nativeRequestDeferred = $true
+        Write-AutoRepairLog "Could not claim native HDR recovery for reconnect ${ticks}: $($_.Exception.Message)"
+        return $false
+    }
 }
 
 function Save-AutoRepairMaintenanceState {
@@ -227,8 +347,8 @@ function Test-AutoRepairRepairLogMarksAppleUsbRebootRequired {
 
     return [bool](
         $RepairLogText -match 'APPLE_USB_REBOOT_REQUIRED=True' -or
-        $RepairLogText -match 'System reboot is needed to complete configuration operations' -or
-        $RepairLogText -match 'exitCode=3010'
+        $RepairLogText -match 'Restart result for Apple USB[^\r\n]*\bexitCode=3010\b' -or
+        $RepairLogText -match 'Apple USB/HID interface repair:\s*pnputil:\s*System reboot is needed to complete configuration operations'
     )
 }
 
@@ -406,53 +526,15 @@ function Test-AutoRepairPhysicalReenumerationGateActive {
             -not $State.HdrSupported -and
             -not $State.HdrActive
         )
-        $physicalMarkerForGate = Get-AutoRepairPhysicalReenumerationMarker
-        $lastFailureUpdatedAt = Get-AutoRepairStateUpdatedAt -State $lastFailure
-        $physicalMarkerNearFailure = [bool](
-            $physicalMarkerForGate -and
-            (
-                $lastFailureUpdatedAt -eq [DateTime]::MinValue -or
-                [Math]::Abs(($lastFailureUpdatedAt - $physicalMarkerForGate.UpdatedAt).TotalMinutes) -le 30 -or
-                $physicalMarkerForGate.UpdatedAt -gt $lastFailureUpdatedAt
-            )
-        )
         $restartOnlyGate = [bool](
-            $lastFailure -and
-            (
-                [bool]$lastFailure.WindowsRestartRequired -or
-                ([bool]$lastFailure.AppleUsbRebootRequired -and ([bool]$lastFailure.PhysicalReenumerationAlreadyObserved -or $physicalMarkerNearFailure))
-            )
+            $gateState.AppleUsbRebootRequired -or $lastFailure.AppleUsbRebootRequired -or $lastFailure.WindowsRestartRequired
         )
-        if (
-            $restartOnlyGate -and
-            $lastFailure -and
-            [bool]$lastFailure.AppleUsbRebootRequired -and
-            $physicalMarkerForGate -and
-            (
-                -not [bool]$lastFailure.WindowsRestartRequired -or
-                -not [bool]$lastFailure.PhysicalReenumerationAlreadyObserved -or
-                -not ($lastFailure.PSObject.Properties.Name -contains "PhysicalReenumerationMarker")
-            )
-        ) {
-            $lastFailure | Add-Member -NotePropertyName WindowsRestartRequired -NotePropertyValue $true -Force
-            $lastFailure | Add-Member -NotePropertyName PhysicalReenumerationAlreadyObserved -NotePropertyValue $true -Force
-            $lastFailure | Add-Member -NotePropertyName PhysicalReenumerationMarker -NotePropertyValue ([pscustomobject]@{
-                UpdatedAt = $physicalMarkerForGate.UpdatedAt.ToString("o")
-                Event = [string]$physicalMarkerForGate.Event
-                Reason = [string]$physicalMarkerForGate.Reason
-            }) -Force
-            $lastFailure | Add-Member -NotePropertyName NextAction -NotePropertyValue "Windows reported pnputil 3010/reboot-required after a fresh Studio Display physical re-enumeration marker. Preserve 5K60/brightness and wait for a Windows restart or system-level USB stack reset; repeated hot-plug alone has already been tried in this boot." -Force
-            $lastFailure |
-                ConvertTo-Json -Depth 8 |
-                Set-Content -LiteralPath $lastFailureStateFile -Encoding ascii -ErrorAction SilentlyContinue
-            Write-AutoRepairLog "Migrated legacy Studio Display Apple USB 3010 failure state to WindowsRestartRequired before skipping deep repair."
-        }
 
         if ($gateStillMatches) {
             $stage = if ($restartOnlyGate) { "HdrGateWaitingForWindowsRestart" } else { "HdrGateWaitingForPhysicalReenumeration" }
-            $action = if ($restartOnlyGate) { "SkipUntilWindowsRestart" } else { "SkipDeepRepair" }
+            $action = if ($restartOnlyGate) { "WaitForRestartOrReconnect" } else { "SkipDeepRepair" }
             $detail = if ($restartOnlyGate) {
-                "Preflight still matches the last HDR gate: 5K60 is stable, HighDynamicRangeSupported=False, and Apple USB 3010 happened after physical re-enumeration. Waiting for Windows restart instead of repeating hot-plug repair."
+                "5K60 is stable and HDR is unavailable. Apple USB configuration returned 3010. A confirmed new connection or Windows restart allows another evaluation."
             }
             else {
                 "Preflight still matches the last HDR physical gate: 5K60 is stable, but HighDynamicRangeSupported=False."
@@ -468,9 +550,9 @@ function Test-AutoRepairPhysicalReenumerationGateActive {
         )
         if ($persistedAppleUsbRebootGate) {
             $stage = if ($restartOnlyGate) { "HdrGateWaitingForWindowsRestart" } else { "HdrGateWaitingForPhysicalReenumeration" }
-            $action = if ($restartOnlyGate) { "SkipUntilWindowsRestart" } else { "SkipDeepRepair" }
+            $action = if ($restartOnlyGate) { "WaitForRestartOrReconnect" } else { "SkipDeepRepair" }
             $detail = if ($restartOnlyGate) {
-                "Persisted Apple USB reboot-required gate is active after physical re-enumeration was already observed. Skipping deep repair until Windows restart even if the current probe is partially degraded."
+                "Apple USB configuration returned 3010. Defer disruptive work until a confirmed new connection or Windows restart. Check the video path independently."
             }
             else {
                 "Persisted Apple USB reboot-required gate is active. Skipping deep repair until reboot, resume, or full Thunderbolt/USB physical re-enumeration even if the current probe is partially degraded."
@@ -572,11 +654,9 @@ function Test-AutoRepairCodeZeroState {
     $hdrOutput = @(& $powershellExe -NoProfile -ExecutionPolicy Bypass -File $advancedColorScript -SkipDxDiagFallback 2>&1)
     $hdrExitCode = $LASTEXITCODE
     $hdrText = ($hdrOutput -join "`n")
-    $hdrActive = [bool](
-        $hdrText -match '(?m)^[^\S\r\n]*ActiveColorMode[^\S\r\n]*:[^\S\r\n]*DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR[^\S\r\n]*$' -or
-        $hdrText -match '(?m)^[^\S\r\n]*HighDynamicRangeUserEnabled[^\S\r\n]*:[^\S\r\n]*True[^\S\r\n]*$'
-    )
+    $hdrActive = [bool]($hdrText -match '(?m)^[^\S\r\n]*ActiveColorMode[^\S\r\n]*:[^\S\r\n]*(?:DISPLAYCONFIG_ADVANCED_COLOR_MODE_)?HDR[^\S\r\n]*\r?$')
     $hdrSupported = [bool]($hdrText -match '(?m)^[^\S\r\n]*HighDynamicRangeSupported[^\S\r\n]*:[^\S\r\n]*True[^\S\r\n]*$')
+    $hdrUnsupported = [bool]($hdrText -match '(?m)^[^\S\r\n]*HighDynamicRangeSupported[^\S\r\n]*:[^\S\r\n]*False[^\S\r\n]*\r?$')
 
     $brightnessOutput = @(& $powershellExe -NoProfile -ExecutionPolicy Bypass -File $brightnessHidScript -GetPercent 2>&1)
     $brightnessExitCode = $LASTEXITCODE
@@ -607,6 +687,7 @@ function Test-AutoRepairCodeZeroState {
         FiveK60Enumerated = $has5K60Enumerated
         HdrExitCode = $hdrExitCode
         HdrSupported = $hdrSupported
+        HdrUnsupported = $hdrUnsupported
         HdrActive = $hdrActive
         BrightnessExitCode = $brightnessExitCode
         BrightnessOk = $brightnessOk
@@ -648,7 +729,7 @@ function Save-AutoRepairKnownGoodState {
                 "Refresh Boot Camp-style monitor INF when MS_0001 uses monitor.inf, the generated driver package is missing, the current binding is not this project's oem*.inf, or the active EDID cache lacks HDR static metadata.",
                 "Wait for the Boot Camp-style MS_0001 identity to settle before HDR, then retrain the Apple Studio Display XDR USB4 router when needed.",
                 "Require current 5120x2880 and an enumerated 5120x2880@60 mode table entry.",
-                "Require HighDynamicRangeSupported=True and ActiveColorMode=HDR or HighDynamicRangeUserEnabled=True.",
+                "Require HighDynamicRangeSupported=True and ActiveColorMode=HDR.",
                 "Require Studio Display HID brightness readback before returning code=0.",
                 "Record Apple USB MI_08/MI_09 failures for diagnostics, but do not block code=0 when 5K60, HDR active, and brightness HID all validate."
             )
@@ -700,10 +781,10 @@ function Save-AutoRepairFailureState {
             )
         )
         $appleUsbRebootRequired = Test-AutoRepairRepairLogMarksAppleUsbRebootRequired -RepairLogText $repairLogText
-        $physicalMarker = Get-AutoRepairPhysicalReenumerationMarker
+        $physicalMarker = $script:reconnectUsedForRepair
         $physicalReenumerationAlreadyObserved = [bool]($appleUsbRebootRequired -and $hdrGateClosed -and $physicalMarker)
         $windowsRestartRequired = [bool]($appleUsbRebootRequired -and $hdrGateClosed)
-        $physicalMarkerState = if ($physicalMarker) {
+        $physicalMarkerState = if ($physicalReenumerationAlreadyObserved) {
             [ordered]@{
                 UpdatedAt = $physicalMarker.UpdatedAt.ToString("o")
                 Event = [string]$physicalMarker.Event
@@ -765,7 +846,7 @@ function Save-AutoRepairFailureState {
             PhysicalReenumerationMarker = $physicalMarkerState
             ValidationDetail = $State.Detail
             NextAction = if ($physicalReenumerationAlreadyObserved) {
-                "Windows reported pnputil 3010/reboot-required after a fresh Studio Display physical re-enumeration marker. Preserve 5K60/brightness and wait for a Windows restart or system-level USB stack reset; repeated hot-plug alone has already been tried in this boot."
+                "A verified reconnect opened this repair attempt. Apple USB configuration returned 3010 again. Preserve 5K60/brightness and reevaluate HDR after a Windows restart or the next verified connection."
             }
             elseif ($appleUsbRebootRequired -and $hdrGateClosed) {
                 "Windows reported pnputil 3010/reboot-required while rebuilding the Apple USB control interface. Preserve 5K60/brightness, stop HDR identity rollback, and retry only after reboot, resume, or a full Thunderbolt/USB physical re-enumeration."
@@ -849,7 +930,8 @@ if ($ValidateOnly) {
     if ($codeZeroState.Ready) {
         Save-AutoRepairKnownGoodState -State $codeZeroState -Reason "$Reason validate-only"
     }
-    else {
+    elseif (-not (Test-Path -LiteralPath $lastFailureStateFile)) {
+        # A readback has no PnP operation result and cannot replace an earlier repair's evidence.
         Save-AutoRepairFailureState -State $codeZeroState -ExitCode $exitCode -Reason "$Reason validate-only"
     }
     Write-AutoRepairLog "Scheduled auto repair validate-only finished with exit code $exitCode. $($codeZeroState.Detail)"
@@ -857,21 +939,56 @@ if ($ValidateOnly) {
 }
 
 Write-AutoRepairLog "Scheduled auto repair started. Reason=$Reason Log=$logPath"
+if ($recordRepairProgress) {
+    Initialize-StudioDisplayRepairStatus -LogPath $logPath -Mode Automatic
+    Write-AutoRepairProgress -Status Running -Percent 2 -Stage "检查自动修复条件" -Description "核对当前外屏路径，并检查 5K60、HDR 和亮度是否已经可用。"
+}
 Clear-AutoRepairStaleMaintenanceStateAfterBoot -Reason $Reason | Out-Null
 
 if (-not (Test-Path -LiteralPath $integratedRepairScript)) {
     Write-AutoRepairLog "Integrated repair script is missing: $integratedRepairScript"
+    Write-AutoRepairProgress -Status Failed -Percent 0 -Stage "无法开始修复" -Description "安装目录缺少完整修复脚本。"
     exit 1
 }
 
+try {
+    $connection = Get-AutoRepairConnectionSnapshot
+}
+catch {
+    Write-AutoRepairLog "Scheduled repair could not verify the current display path: $($_.Exception.Message)"
+    Complete-AutoRepairProgress -ExitCode 8
+    exit 8
+}
+if (-not ($connection.Known -and $connection.ExternalOnly)) {
+    Write-AutoRepairLog "Scheduled repair deferred because Studio Display XDR is no longer the only verified active target. The tray will retry after topology settles."
+    Complete-AutoRepairProgress -ExitCode 8
+    exit 8
+}
+
 $preRepairState = Test-AutoRepairCodeZeroState
+$script:nativeRequestDeferred = $false
+$hdrQueryKnown = $preRepairState.HdrExitCode -eq 0 -and ($preRepairState.HdrUnsupported -or $preRepairState.HdrSupported)
+$nativeRequest = Receive-AutoRepairNativeHdrRequest -HdrQueryKnown $hdrQueryKnown
+if ($script:nativeRequestDeferred) {
+    Complete-AutoRepairProgress -ExitCode 8
+    exit 8
+}
 if ($preRepairState.Ready) {
     Save-AutoRepairKnownGoodState -State $preRepairState -Reason "$Reason preflight already healthy"
     Write-AutoRepairLog "Scheduled auto repair skipped disruptive repair because preflight is already code=0. $($preRepairState.Detail)"
+    Write-AutoRepairProgress -Status Succeeded -Percent 100 -Stage "当前显示状态正常" -Description "5K60、HDR 和亮度控制已通过检查。"
     exit 0
 }
 
-if (Test-AutoRepairPhysicalReenumerationGateActive -State $preRepairState) {
+$physicalGateActive = Test-AutoRepairPhysicalReenumerationGateActive -State $preRepairState
+# With missing 5K, this gate only stays active for persisted Apple USB 3010 evidence.
+# Require a successful mode probe before making changes to the video path.
+$videoOnlyRepair = [bool](
+    $physicalGateActive -and
+    $preRepairState.ResolutionExitCode -eq 0 -and
+    (-not $preRepairState.Current5K -or -not $preRepairState.FiveK60Enumerated)
+)
+if ($physicalGateActive -and -not $videoOnlyRepair) {
     if (Test-Path -LiteralPath $lastFailureStateFile) {
         Write-AutoRepairLog "Preserved existing Studio Display last failure state while the HDR physical re-enumeration gate is active; not overwriting repair-log evidence with a preflight-only snapshot."
     }
@@ -879,14 +996,85 @@ if (Test-AutoRepairPhysicalReenumerationGateActive -State $preRepairState) {
         Save-AutoRepairFailureState -State $preRepairState -ExitCode 7 -Reason "$Reason physical-reenumeration-gate"
     }
     Write-AutoRepairLog "Scheduled auto repair skipped disruptive repair because success prerequisites are not present: previous HDR failure requires a fresh Thunderbolt/USB physical re-enumeration. $($preRepairState.Detail)"
+    Complete-AutoRepairProgress -ExitCode 7
     exit 7
 }
 
-& $powershellExe -NoProfile -ExecutionPolicy Bypass -File $integratedRepairScript -Apply -RestartAppleUsb4Router -LogPath $logPath
+$repairArgs = @(
+    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $integratedRepairScript,
+    "-Apply", "-RequireConfirmedXdr", "-RestartAppleUsb4Router", "-AutomaticProgress", "-LogPath", $logPath
+)
+if ($videoOnlyRepair) {
+    $repairArgs += @("-SkipHdr", "-SkipAppleUsbRepair")
+    Write-AutoRepairLog "Starting 5K/brightness continuation under the existing Apple USB reboot-required gate. $($preRepairState.Detail)"
+    Write-AutoRepairProgress -Status Running -Percent 5 -Stage "恢复 5K60 显示" -Description "Windows 仍有 Apple USB 配置待处理。控件会先独立恢复显示模式，再检查亮度和当前 HDR 状态。"
+}
+elseif ($nativeRequest -and $preRepairState.HdrExitCode -eq 0 -and $preRepairState.HdrUnsupported -and
+        -not ($preRepairState.HdrSupported -or $preRepairState.HdrActive)) {
+    $repairArgs += "-RecoverXdrNativeHdr"
+    Write-AutoRepairLog "Starting native XDR HDR recovery for this confirmed connection."
+    Write-AutoRepairProgress -Status Running -Percent 5 -Stage "恢复 XDR 原生 HDR" -Description "已确认雷电重新连接。Windows 尚未报告 HDR 支持，将复核外屏并分轮恢复显示链路。"
+}
+
+& $powershellExe @repairArgs
 $exitCode = $LASTEXITCODE
+if ($recordRepairProgress) {
+    Initialize-StudioDisplayRepairStatus -LogPath $logPath -Mode Automatic -ResumeExisting
+}
+if ($exitCode -eq 8) {
+    Write-AutoRepairLog "Integrated repair preflight observed a topology change. Keeping the previous repair history while the tray waits for Studio Display XDR."
+    Complete-AutoRepairProgress -ExitCode $exitCode
+    exit $exitCode
+}
+
+if ($videoOnlyRepair) {
+    $videoState = Test-AutoRepairCodeZeroState
+    try {
+        $connection = Get-AutoRepairConnectionSnapshot
+    }
+    catch {
+        $connection = $null
+    }
+    if (-not ($connection.Known -and $connection.ExternalOnly)) {
+        Write-AutoRepairLog "5K continuation ended during a topology change. Preserving the prior Apple USB reboot evidence."
+        Complete-AutoRepairProgress -ExitCode 8
+        exit 8
+    }
+
+    Write-AutoRepairLog "5K/brightness continuation finished. WorkerExit=$exitCode $($videoState.Detail)"
+    $videoExitCode = if ($videoState.Ready) {
+        Save-AutoRepairKnownGoodState -State $videoState -Reason "$Reason video continuation" -RepairLog $logPath
+        0
+    }
+    elseif ($videoState.ResolutionExitCode -ne 0 -or -not ($videoState.Current5K -and $videoState.FiveK60Enumerated)) {
+        2
+    }
+    elseif (-not $videoState.BrightnessOk) {
+        5
+    }
+    else {
+        7
+    }
+
+    if ($videoExitCode -eq 7) {
+        $pendingHdrDetail = if ($videoState.HdrSupported) {
+            "5K60 和亮度均已通过验证。Windows 已报告 HDR 可用，托盘会继续请求启用并验证 HDR。"
+        }
+        else {
+            "5K60 和亮度均已通过验证。HDR 仍在等待 Windows 报告支持，原有 Apple USB 配置状态已保留。"
+        }
+        Write-AutoRepairProgress -Status Waiting -Percent 56 -Stage "5K60 已恢复，等待 HDR" -Description $pendingHdrDetail
+    }
+    else {
+        Complete-AutoRepairProgress -ExitCode $videoExitCode
+    }
+    Write-AutoRepairLog "Scheduled auto repair finished with exit code $videoExitCode. Log=$logPath"
+    exit $videoExitCode
+}
 
 $failureStateSaved = $false
 if ($exitCode -eq 0) {
+    Write-AutoRepairProgress -Status Running -Percent 98 -Stage "执行最终验证" -Description "正在重新验证 5K60、HDR 和亮度。若 Windows 仍在更新设备，这一步会等待状态稳定。"
     $codeZeroState = Test-AutoRepairCodeZeroState
     if ($codeZeroState.Ready) {
         Save-AutoRepairKnownGoodState -State $codeZeroState -Reason $Reason -RepairLog $logPath
@@ -905,6 +1093,7 @@ if ($exitCode -eq 0) {
     }
 }
 else {
+    Write-AutoRepairProgress -Status Running -Percent 0 -Stage "汇总修复结果" -Description "正在记录显示模式、HDR 和亮度检查结果，以确定下一步操作。"
     if (Test-AutoRepairRepairLogNeedsQuietSettle -Path $logPath) {
         Wait-AutoRepairRepairLogQuiet -Path $logPath
     }
@@ -924,4 +1113,5 @@ if ($exitCode -ne 0 -and -not $failureStateSaved) {
 }
 
 Write-AutoRepairLog "Scheduled auto repair finished with exit code $exitCode. Log=$logPath"
+Complete-AutoRepairProgress -ExitCode $exitCode
 exit $exitCode

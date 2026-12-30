@@ -53,6 +53,10 @@ $autoRepairTaskRegistrarSource = Join-Path $sourceRoot "Register-StudioDisplayAu
 $autoRepairTaskRegistrarTarget = Join-Path $installRoot "Register-StudioDisplayAutoRepairTask.ps1"
 $repairProgressSource = Join-Path $sourceRoot "Show-StudioDisplayRepairProgress.ps1"
 $repairProgressTarget = Join-Path $installRoot "Show-StudioDisplayRepairProgress.ps1"
+$repairStatusSource = Join-Path $sourceRoot "StudioDisplayRepairStatus.ps1"
+$repairStatusTarget = Join-Path $installRoot "StudioDisplayRepairStatus.ps1"
+$targetRefreshSource = Join-Path $sourceRoot "Refresh-StudioDisplayXdrTarget.ps1"
+$targetRefreshTarget = Join-Path $installRoot "Refresh-StudioDisplayXdrTarget.ps1"
 $appleUsbInterfaceRepairSource = Join-Path $sourceRoot "Repair-StudioDisplayAppleUsbInterfaces.ps1"
 $appleUsbInterfaceRepairTarget = Join-Path $installRoot "Repair-StudioDisplayAppleUsbInterfaces.ps1"
 $mirrorSource = Join-Path $sourceRoot "SystemBrightnessMirror.ps1"
@@ -283,6 +287,15 @@ function Test-IsAdministrator {
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+function Test-AutoRepairTimeLimit {
+    param([string]$Duration)
+    if ([string]::IsNullOrEmpty($Duration)) { return $true } # Task Scheduler default exceeds 15 minutes.
+    try {
+        $span = [Xml.XmlConvert]::ToTimeSpan($Duration)
+        return ($span -eq [TimeSpan]::Zero -or $span.TotalMinutes -ge 15)
+    } catch { return $false }
+}
+
 function Test-AutoRepairTask {
     param(
         [Parameter(Mandatory = $true)]
@@ -294,6 +307,7 @@ function Test-AutoRepairTask {
     $result = [pscustomobject]@{
         Found = $false
         PathMatches = $false
+        RecoveryWindowReady = $false
         Detail = ""
     }
 
@@ -302,6 +316,7 @@ function Test-AutoRepairTask {
         $actionText = (($task.Actions | ForEach-Object { "$($_.Execute) $($_.Arguments)" }) -join " ")
         $result.Found = $true
         $result.PathMatches = [bool]($actionText -like "*$ExpectedAutoRepairPath*")
+        $result.RecoveryWindowReady = Test-AutoRepairTimeLimit -Duration $task.Settings.ExecutionTimeLimit
         $result.Detail = "Get-ScheduledTask state=$($task.State) action=$actionText"
         return $result
     }
@@ -316,6 +331,11 @@ function Test-AutoRepairTask {
                 $queryText = ($queryOutput -join " ")
                 $result.Found = $true
                 $result.PathMatches = [bool]($queryText -like "*$ExpectedAutoRepairPath*")
+                $taskXmlText = @(& $schtasksExe /Query /TN $TaskName /XML 2>$null)
+                if ($LASTEXITCODE -eq 0) {
+                    $taskXml = [xml]($taskXmlText -join [Environment]::NewLine)
+                    $result.RecoveryWindowReady = Test-AutoRepairTimeLimit -Duration $taskXml.Task.Settings.ExecutionTimeLimit
+                }
                 $result.Detail = "schtasks query succeeded"
             }
             else {
@@ -373,7 +393,7 @@ function Register-AutoRepairTask {
     }
 
     $existingTask = Test-AutoRepairTask -TaskName $autoRepairTaskName -ExpectedAutoRepairPath $AutoRepairPath
-    if ($existingTask.Found -and $existingTask.PathMatches) {
+    if ($existingTask.Found -and $existingTask.PathMatches -and $existingTask.RecoveryWindowReady) {
         Write-Host "$appName on-demand auto repair task already registered: $autoRepairTaskName"
         return
     }
@@ -486,6 +506,9 @@ Copy-Item -LiteralPath $hdrStateSource -Destination $hdrStateTarget -Force
 Copy-Item -LiteralPath $hdrScreenshotGuardSource -Destination $hdrScreenshotGuardTarget -Force
 Copy-Item -LiteralPath $brightnessInputTraceSource -Destination $brightnessInputTraceTarget -Force
 Copy-Item -LiteralPath $integratedRepairSource -Destination $integratedRepairTarget -Force
+foreach ($helper in 'StudioDisplayXdrLinkCycle.ps1', 'StudioDisplayXdrFallbackMonitor.ps1', 'StudioDisplayXdrNativeRecovery.ps1') {
+    Copy-Item -LiteralPath (Join-Path $sourceRoot $helper) -Destination (Join-Path $installRoot $helper) -Force
+}
 Copy-Item -LiteralPath $hdrIdentityRollbackSource -Destination $hdrIdentityRollbackTarget -Force
 Copy-Item -LiteralPath $autoRepairSource -Destination $autoRepairTarget -Force
 Copy-Item -LiteralPath $hotplugAutomationTestSource -Destination $hotplugAutomationTestTarget -Force
@@ -493,6 +516,8 @@ Copy-Item -LiteralPath $offlineMaintenanceGuardSource -Destination $offlineMaint
 Copy-Item -LiteralPath $passiveHotplugObserverSource -Destination $passiveHotplugObserverTarget -Force
 Copy-Item -LiteralPath $autoRepairTaskRegistrarSource -Destination $autoRepairTaskRegistrarTarget -Force
 Copy-Item -LiteralPath $repairProgressSource -Destination $repairProgressTarget -Force
+Copy-Item -LiteralPath $repairStatusSource -Destination $repairStatusTarget -Force
+Copy-Item -LiteralPath $targetRefreshSource -Destination $targetRefreshTarget -Force
 Copy-Item -LiteralPath $appleUsbInterfaceRepairSource -Destination $appleUsbInterfaceRepairTarget -Force
 Copy-Item -LiteralPath $mirrorSource -Destination $mirrorTarget -Force
 Copy-Item -LiteralPath $hidHelperSource -Destination $hidHelperTarget -Force

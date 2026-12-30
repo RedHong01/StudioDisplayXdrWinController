@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [switch]$Apply,
     [switch]$Elevate,
@@ -10,6 +10,9 @@ param(
     [switch]$SkipHdr,
     [switch]$SkipAppleUsbRepair,
     [switch]$SkipBrightness,
+    [switch]$RequireConfirmedXdr,
+    [switch]$RecoverXdrNativeHdr,
+    [switch]$AutomaticProgress,
     [string]$LogPath
 )
 
@@ -29,6 +32,7 @@ $brightnessHidScript = Join-Path $scriptRoot "StudioDisplayHid.ps1"
 $lastFailureStateFile = Join-Path $scriptRoot "StudioDisplayLastFailureState.json"
 $hdrGateBlockStateFile = Join-Path $scriptRoot "StudioDisplayHdrGateBlockState.json"
 $physicalReenumerationStateFile = Join-Path $scriptRoot "StudioDisplayPhysicalReenumerationState.json"
+$repairStatusScript = Join-Path $scriptRoot "StudioDisplayRepairStatus.ps1"
 $powershellExe = if (Test-Path -LiteralPath (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe")) { Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe" } else { Join-Path $PSHOME "powershell.exe" }
 $installedToolsRoot = Join-Path $env:LOCALAPPDATA "StudioDisplayTools"
 $installedManagerRoot = Join-Path $installedToolsRoot "StudioDisplayManager"
@@ -56,6 +60,94 @@ $modeTableRecoveryPollSeconds = 5
 if (-not $LogPath) {
     New-Item -ItemType Directory -Force -Path $reportsRoot -ErrorAction SilentlyContinue | Out-Null
     $LogPath = Join-Path $reportsRoot ("StudioDisplayIntegratedRepair-{0}.log" -f (Get-Date -Format "yyyyMMdd-HHmmss"))
+}
+
+$recordRepairProgress = $Apply -and (Test-Path -LiteralPath $repairStatusScript)
+$videoOnlyContinuation = $AutomaticProgress -and $SkipHdr -and $SkipAppleUsbRepair
+if ($recordRepairProgress) {
+    . $repairStatusScript
+}
+
+function Get-IntegratedRepairProgressStage {
+    param([string]$Label)
+
+    switch -Regex ($Label) {
+        '^Initial resolution' {
+            return @{ Begin = 5; End = 12; Stage = "检查当前显示状态"; Detail = "读取 Studio Display XDR 当前分辨率和 Windows 已公开的刷新率，判断是否需要恢复 5K。" }
+        }
+        '^Suspend brightness' {
+            return @{ Begin = 12; End = 17; Stage = "暂停亮度服务"; Detail = "暂时暂停亮度同步和按键桥，避免它们在 Windows 切换显示路径时写入亮度。" }
+        }
+        '^Final (resolution|HDR)' {
+            $detail = if ($SkipHdr) { "重新检查 XDR 的活动分辨率和 5K60 模式，确认显示恢复结果。" } else { "重新检查 XDR 的活动分辨率、5K60 模式和 HDR 状态，确认修复结果。" }
+            return @{ Begin = 90; End = 97; Stage = "核对最终显示状态"; Detail = $detail }
+        }
+        'topology' {
+            return @{ Begin = 22; End = 30; Stage = "检查外屏拓扑"; Detail = "确认 Windows 已识别 XDR 视频目标，必要时切换并验证它是唯一活动的显示器。" }
+        }
+        'mode-table|^Resolution probe' {
+            return @{ Begin = 43; End = 56; Stage = "恢复 5K60 模式"; Detail = "检查 Windows 是否重新发布 5120×2880 @ 60 Hz，并等待模式表完成枚举。" }
+        }
+        'USB4/link' {
+            return @{ Begin = 34; End = 43; Stage = "检查雷电视频链路"; Detail = "根据枚举结果刷新 Thunderbolt/USB4 显示路径，等待 Windows 重新识别显示器。" }
+        }
+        '^Boot Camp|^Native APPA Boot Camp' {
+            return @{ Begin = 17; End = 22; Stage = "检查显示器驱动与身份"; Detail = "核对 XDR 的显示器身份和用于 5K60/HDR 的驱动配置，必要时恢复或重新识别。" }
+        }
+        '^HDR preflight' {
+            return @{ Begin = 56; End = 63; Stage = "检查 HDR 能力"; Detail = "读取 Windows 是否报告该屏支持 HDR，以及当前是否已经开启 HDR。" }
+        }
+        '^XDR monitor HDR' {
+            return @{ Begin = 63; End = 80; Stage = "核对 XDR 显示目标"; Detail = "5K60 和亮度已可用。正在核对当前 XDR 的 HDR 能力，必要时只刷新这个监视器并读回结果。" }
+        }
+        '^Apple USB/HID interface' {
+            return @{ Begin = 63; End = 71; Stage = "恢复 Apple USB 控制接口"; Detail = "检查并尝试恢复显示器的 USB 控制接口。设备重新枚举期间，这一步可能持续数分钟。" }
+        }
+        '^HDR (identity rollback|state repair)' {
+            return @{ Begin = 71; End = 80; Stage = "恢复 HDR"; Detail = "在外屏路径通过验证后处理 HDR 能力或请求 Windows 启用 HDR。" }
+        }
+        '^Resume brightness' {
+            return @{ Begin = 80; End = 84; Stage = "恢复亮度服务"; Detail = "恢复亮度同步和按键桥，准备验证亮度控制接口。" }
+        }
+        '^Brightness HID final' {
+            return @{ Begin = 84; End = 90; Stage = "验证亮度控制"; Detail = "读取显示器的亮度接口，确认亮度服务可以与 XDR 通信。" }
+        }
+    }
+}
+
+function Complete-IntegratedRepairProgress {
+    param([int]$ExitCode)
+
+    if (-not $recordRepairProgress) { return }
+
+    if ($ExitCode -eq 8) {
+        Set-StudioDisplayRepairStatus -Status Waiting -Percent 0 -Stage "等待外屏稳定" -Description "本次修复期间显示拓扑发生变化，等待 Windows 再次确认 XDR 是唯一活动的显示器。"
+        return
+    }
+    if ($AutomaticProgress) {
+        $percent = if ($videoOnlyContinuation) { 56 } elseif ($ExitCode -eq 0) { 97 } else { 0 }
+        Set-StudioDisplayRepairStatus -Status Running -Percent $percent -Stage "核对自动修复结果" -Description "修复程序已返回，自动任务正在汇总本次结果和后续需要的操作。"
+        return
+    }
+
+    switch ($ExitCode) {
+        0 {
+            $detail = if ($SkipHdr) { "本次选择的 5K60 检查已完成。" } else { "已验证 5K60 和 Windows HDR 的最终状态。" }
+            Set-StudioDisplayRepairStatus -Status Succeeded -Percent 100 -Stage "修复完成" -Description $detail
+        }
+        2 { Set-StudioDisplayRepairStatus -Status Failed -Percent 0 -Stage "未恢复 5K60" -Description "Windows 尚未同时提供 5K60 模式和当前 5K 输出。请查看详细日志中的分辨率检查结果。" }
+        3 {
+            if ($appleUsbRepairRequiresReboot) {
+                Set-StudioDisplayRepairStatus -Status Waiting -Percent 0 -Stage "等待 Windows 重启" -Description "Windows 要求重启以完成 Apple USB 设备配置。当前模式可以继续使用，待重启后再验证 HDR。"
+            }
+            else {
+                Set-StudioDisplayRepairStatus -Status Failed -Percent 0 -Stage "HDR 未通过验证" -Description "5K60 检查已通过，但 Windows 仍未进入 HDR 模式。详细日志记录了 HDR 能力和修复结果。"
+            }
+        }
+        4 { Set-StudioDisplayRepairStatus -Status Waiting -Percent 0 -Stage "等待外屏稳定" -Description "尚未确认 Studio Display XDR 是唯一活动的显示器，请查看最后一次拓扑检查。" }
+        5 { Set-StudioDisplayRepairStatus -Status Failed -Percent 0 -Stage "亮度控制未通过验证" -Description "显示模式检查已通过，但亮度接口未响应。请查看详细日志中的亮度检查结果。" }
+        default { Set-StudioDisplayRepairStatus -Status Failed -Percent 0 -Stage "修复中断" -Description "修复程序退出，退出码 $ExitCode。详细日志记录了失败时正在执行的步骤。" }
+    }
 }
 
 function Write-RepairLog {
@@ -101,6 +193,14 @@ function Invoke-RepairStage {
         [scriptblock]$ScriptBlock
     )
 
+    $phase = if ($recordRepairProgress) { Get-IntegratedRepairProgressStage -Label $Label }
+    if ($phase) {
+        if ($videoOnlyContinuation) {
+            $phase.Begin = [Math]::Min(56, $phase.Begin)
+            $phase.End = [Math]::Min(56, $phase.End)
+        }
+        Set-StudioDisplayRepairStatus -Status Running -Percent $phase.Begin -Stage $phase.Stage -Description $phase.Detail
+    }
     $stageStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     $result = $null
     $stageResult = "completed"
@@ -115,6 +215,9 @@ function Invoke-RepairStage {
     finally {
         $stageStopwatch.Stop()
         Add-RepairStageTiming -Label $Label -Kind "stage" -Elapsed $stageStopwatch.Elapsed -Result $stageResult
+        if ($phase -and $stageResult -eq "completed") {
+            Set-StudioDisplayRepairStatus -Status Running -Percent $phase.End -Stage $phase.Stage -Description $phase.Detail
+        }
     }
 }
 
@@ -173,7 +276,10 @@ function Start-ElevatedSelf {
             "AllowHdrIdentityRollback",
             "SkipHdr",
             "SkipAppleUsbRepair",
-            "SkipBrightness"
+            "SkipBrightness",
+            "RequireConfirmedXdr",
+            "RecoverXdrNativeHdr",
+            "AutomaticProgress"
         )) {
         if ((Get-Variable -Name $switchName -ValueOnly)) {
             $arguments += "-$switchName"
@@ -688,14 +794,20 @@ function Stop-OrphanInstalledBrightnessWorkers {
     }
 }
 
-function Test-ExternalOnlyScreenTopologyReady {
+function Get-IntegratedStudioConnectionSnapshot {
     try {
-        return [bool](@([System.Windows.Forms.Screen]::AllScreens).Count -eq 1)
+        . $brightnessHidScript
+        return Get-StudioDisplayConnectionSnapshot
     }
     catch {
-        Write-RepairLog "External-only topology preflight failed: $($_.Exception.Message)"
-        return $false
+        Write-RepairLog "Studio Display XDR topology query failed: $($_.Exception.Message)"
+        return $null
     }
+}
+
+function Test-ExternalOnlyScreenTopologyReady {
+    $snapshot = Get-IntegratedStudioConnectionSnapshot
+    return [bool]($snapshot.Known -and $snapshot.ExternalOnly -and $snapshot.StudioTargetKey -and $snapshot.StudioSourceName)
 }
 
 function Stop-ManagedPid {
@@ -794,8 +906,7 @@ function Start-InstalledBrightnessBridge {
         "-WindowStyle", "Hidden",
         "-ExecutionPolicy", "Bypass",
         "-File", $installedBridgeScript,
-        "-EnableLogging",
-        "-StepPercent", "10"
+        "-EnableLogging"
     )
 
     Start-Sleep -Seconds 2
@@ -896,11 +1007,16 @@ function Get-ResolutionLadderState {
         }
     }
 
-    $result = Invoke-Tool -Label "resolution ladder" -Arguments @(
+    $ladderArgs = @(
         "-NoProfile",
         "-ExecutionPolicy", "Bypass",
         "-File", $resolutionLadderScript
     )
+    $snapshot = Get-IntegratedStudioConnectionSnapshot
+    if ($snapshot.Known -and $snapshot.StudioActive -and $snapshot.StudioSourceName) {
+        $ladderArgs += @("-DeviceName", [string]$snapshot.StudioSourceName)
+    }
+    $result = Invoke-Tool -Label "resolution ladder" -Arguments $ladderArgs
 
     $joined = ($result.Output -join "`n")
     $has5K60Enumerated = (
@@ -908,8 +1024,10 @@ function Get-ResolutionLadderState {
         $joined -match '(?m)^Best enumerated mode:[^\S\r\n]+5120x2880@60Hz[^\S\r\n]*$'
     )
     $has5K60Accepted = ($joined -match '(?m)^5K 60Hz legacy Studio Display fallback[^\r\n]*[^\S\r\n]+5120[^\S\r\n]+2880[^\S\r\n]+60[^\S\r\n]+(True|False)[^\S\r\n]+SUCCESS(?:[^\S\r\n]|$)')
+    $current5K = [regex]::Match($joined, '(?m)^Current mode:[^\S\r\n]+5120x2880@(\d+)Hz')
     return [pscustomobject]@{
         HasCurrent5K = ($joined -match '(?m)^Current mode:[^\S\r\n]+5120x2880@')
+        HasCurrent5K60OrHigher = $current5K.Success -and [int]$current5K.Groups[1].Value -ge 59
         Has5K60 = $has5K60Enumerated
         Has5K60Enumerated = $has5K60Enumerated
         Has5K60Accepted = $has5K60Accepted
@@ -1160,9 +1278,8 @@ function Invoke-HdrCapabilityNativeIdentityRefreshIfNeeded {
     Write-RepairLog "Resolution state after native APPA identity refresh: $($afterRefreshState.Summary)"
 
     $afterIdentityState = Invoke-RepairStage -Label "Boot Camp-style identity settle after native APPA refresh" -ScriptBlock { Wait-BootCampStyleMonitorIdentity -TimeoutSeconds 24 }
-    $afterExternalOnlyReady = $ExternalOnlyReady
+    $afterExternalOnlyReady = Invoke-RepairStage -Label "External-only topology preflight after native APPA refresh" -ScriptBlock { Test-ExternalOnlyScreenTopologyReady }
     if ($afterRefreshState.Has5K60Enumerated) {
-        $afterExternalOnlyReady = Invoke-RepairStage -Label "External-only topology preflight after native APPA refresh" -ScriptBlock { Test-ExternalOnlyScreenTopologyReady }
         if (-not $afterExternalOnlyReady) {
             Write-RepairLog "External-only topology was not verified after native APPA refresh. Re-running external-only topology repair before HDR/Apple USB gates."
             $afterExternalOnlyReady = Invoke-RepairStage -Label "External-only topology repair after native APPA refresh" -ScriptBlock { Invoke-ExternalOnlyTopologyRepair }
@@ -1297,6 +1414,8 @@ function Invoke-ModeTableRegistryNudgeIfNeeded {
 }
 
 function Invoke-ExternalOnlyTopologyRepair {
+    param([switch]$TopologyOnly)
+
     if (-not (Test-Path -LiteralPath $externalModeRepairScript)) {
         Write-RepairLog "External-only topology repair script is missing: $externalModeRepairScript"
         return $false
@@ -1307,26 +1426,95 @@ function Invoke-ExternalOnlyTopologyRepair {
         return $true
     }
 
-    $result = Invoke-Tool -Label "external-only topology repair" -Arguments @(
+    $topologyArgs = @(
         "-NoProfile",
         "-ExecutionPolicy", "Bypass",
         "-File", $externalModeRepairScript,
         "-Topology", "External",
-        "-ExpectedWidth", "5120",
-        "-ExpectedHeight", "2880",
-        "-ExpectedRefreshRate", "60",
-        "-RefreshRate", "60",
-        "-SkipSafetyMode",
-        "-RequireExternalOnly",
-        "-PreserveActiveHdr"
+        "-AppleDisplayProfile", "StudioDisplayXDR"
     )
+    if ($TopologyOnly) {
+        $topologyArgs += "-TopologyOnly"
+    }
+    else {
+        $topologyArgs += @(
+            "-ExpectedWidth", "5120",
+            "-ExpectedHeight", "2880",
+            "-ExpectedRefreshRate", "60",
+            "-RefreshRate", "60",
+            "-SkipSafetyMode",
+            "-RequireExternalOnly",
+            "-PreserveActiveHdr"
+        )
+    }
+    $result = Invoke-Tool -Label "external-only topology repair" -Arguments $topologyArgs
 
     if ($result.ExitCode -ne 0) {
         Write-RepairLog "External-only topology repair failed with exit code $($result.ExitCode); HDR repair will be skipped to avoid writing color state to the wrong topology."
         return $false
     }
 
-    return $true
+    return Test-ExternalOnlyScreenTopologyReady
+}
+
+function Invoke-StableXdrHdrRepair {
+    param([bool]$UsbConfigurationPending)
+
+    . $brightnessHidScript
+    $mutex = [Threading.Mutex]::new($false, "StudioDisplayXdrTargetRefresh")
+    $locked = $false
+    try {
+        try { $locked = $mutex.WaitOne(0) }
+        catch [Threading.AbandonedMutexException] { $locked = $true }
+        if (-not $locked) {
+            Write-RepairLog "Another XDR target refresh is active. Deferring this repair."
+            return 8
+        }
+
+        $target = Get-StudioDisplayScopedXdrConnection
+        if (-not $target) { return 8 }
+        $adapter = $target.StudioTargetKey -replace ':\d+$', ''
+        $color = Get-StudioDisplayScopedXdrColor -Connection $target
+        if (-not $color) {
+            Write-RepairLog "Windows did not return HDR capabilities for the verified XDR target."
+            return 3
+        }
+        Write-RepairLog "XDR before repair: target=$($target.StudioTargetKey) monitor=$($target.StudioMonitorDevicePath) flags=$($color.RawFlags) hdrSupported=$($color.HighDynamicRangeSupported) mode=$($color.ActiveColorMode)"
+        if (-not $color.HighDynamicRangeSupported) {
+            if ($UsbConfigurationPending) {
+                Write-RepairLog "Preserving the pending Apple USB configuration and the working 5K60/brightness path."
+                return 3
+            }
+            $restart = Restart-StudioDisplayXdrMonitor -ExpectedTargetKey $target.StudioTargetKey -ExpectedMonitorDevicePath $target.StudioMonitorDevicePath
+            Write-RepairLog "XDR monitor restart: instance=$($restart.InstanceId) exitCode=$($restart.ExitCode) output=$($restart.Output -join ' ')"
+            if ($restart.ExitCode -ne 0) { return 3 }
+            $target = Wait-StudioDisplayScopedXdrTarget -ExpectedAdapter $adapter -WaitForHdrSupport
+            if (-not $target) { return 8 }
+            $color = Get-StudioDisplayScopedXdrColor -Connection $target
+            Write-RepairLog "XDR after monitor restart: target=$($target.StudioTargetKey) monitor=$($target.StudioMonitorDevicePath) flags=$($color.RawFlags) hdrSupported=$($color.HighDynamicRangeSupported) mode=$($color.ActiveColorMode)"
+        }
+        if (-not $color.HighDynamicRangeSupported) { return 3 }
+        if ($color.ActiveColorMode -ne "DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR") {
+            if (-not (Get-StudioDisplayScopedXdrConnection -ExpectedTargetKey $target.StudioTargetKey -ExpectedMonitorDevicePath $target.StudioMonitorDevicePath)) { return 8 }
+            $enabled = Invoke-HdrRepair
+            if ($enabled.ExitCode -eq 8) { return 8 }
+            $target = Get-StudioDisplayScopedXdrConnection -ExpectedTargetKey $target.StudioTargetKey -ExpectedMonitorDevicePath $target.StudioMonitorDevicePath
+            if (-not $target) { return 8 }
+            $color = Get-StudioDisplayScopedXdrColor -Connection $target
+            Write-RepairLog "XDR after HDR request: exitCode=$($enabled.ExitCode) hdrSupported=$($color.HighDynamicRangeSupported) mode=$($color.ActiveColorMode)"
+        }
+        if ($color.HighDynamicRangeSupported -and $color.ActiveColorMode -eq "DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR") { return 0 }
+        return 3
+    }
+    catch {
+        Write-RepairLog "Scoped XDR repair stopped: $($_.Exception.Message)"
+        if (-not (Test-ExternalOnlyScreenTopologyReady)) { return 8 }
+        return 3
+    }
+    finally {
+        if ($locked) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
 }
 
 function Invoke-AppleUsbInterfaceRepair {
@@ -1448,11 +1636,20 @@ function Invoke-HdrRepair {
         }
     }
 
+    if (-not (Test-ExternalOnlyScreenTopologyReady)) {
+        Write-RepairLog "HDR state repair deferred because Studio Display XDR is no longer the only active display."
+        return [pscustomobject]@{
+            ExitCode = $(if ($RequireConfirmedXdr) { 8 } else { 4 })
+            Output = @()
+        }
+    }
+
     $hdrArgs = @(
         "-NoProfile",
         "-ExecutionPolicy", "Bypass",
         "-File", $hdrStateScript,
-        "-Enable"
+        "-Enable",
+        "-RequireStudioDisplayOnly"
     )
 
     if ($AllowWcgFallback) {
@@ -1462,7 +1659,12 @@ function Invoke-HdrRepair {
         Write-RepairLog "HDR gate is still closed; WCG/Advanced Color fallback was not requested because default repair must not downgrade HDR intent. Pass -AllowWcgFallback only for explicit WCG diagnostics."
     }
 
-    return Invoke-Tool -Label "HDR state repair" -Arguments $hdrArgs -TimeoutSeconds 90
+    $result = Invoke-Tool -Label "HDR state repair" -Arguments $hdrArgs -TimeoutSeconds 90
+    if ($RequireConfirmedXdr -and $result.ExitCode -eq 5) {
+        # The scoped HDR worker returns 5 if the verified target changed before its write.
+        $result.ExitCode = 8
+    }
+    return $result
 }
 
 function Format-HdrRuntimeState {
@@ -1592,8 +1794,8 @@ function Test-RepairLogMarksAppleUsbRebootRequired {
         $text = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
         return [bool](
             $text -match 'APPLE_USB_REBOOT_REQUIRED=True' -or
-            $text -match 'System reboot is needed to complete configuration operations' -or
-            $text -match 'exitCode=3010'
+            $text -match '(?im)Restart result for Apple USB[^\r\n]*\bexitCode=3010\b' -or
+            $text -match '(?im)Apple USB/HID interface repair: pnputil: System reboot is needed to complete configuration operations'
         )
     }
     catch {
@@ -1631,7 +1833,7 @@ function Get-RepairPhysicalReenumerationMarker {
     try {
         $marker = Get-Content -LiteralPath $physicalReenumerationStateFile -Raw -ErrorAction Stop | ConvertFrom-Json
         $updatedAt = Get-RepairStateUpdatedAt -State $marker
-        if ($updatedAt -eq [DateTime]::MinValue) {
+        if ([int]$marker.Version -lt 2 -or $updatedAt -eq [DateTime]::MinValue -or $updatedAt -gt (Get-Date)) {
             return $null
         }
         if ($BootTime -gt [DateTime]::MinValue -and $updatedAt -lt $BootTime) {
@@ -1639,7 +1841,7 @@ function Get-RepairPhysicalReenumerationMarker {
         }
 
         $event = [string]$marker.Event
-        if ($event -notmatch 'Disconnected|Reconnected|PowerResume') {
+        if ($event -ne "Reconnected") {
             return $null
         }
 
@@ -1802,8 +2004,7 @@ function Get-HdrRuntimeState {
     return [pscustomobject]@{
         Known = [bool]($result.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($joined))
         HdrActive = [bool](
-            $joined -match '(?m)^[^\S\r\n]*ActiveColorMode[^\S\r\n]*:[^\S\r\n]*DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR[^\S\r\n]*$' -or
-            $joined -match '(?m)^[^\S\r\n]*HighDynamicRangeUserEnabled[^\S\r\n]*:[^\S\r\n]*True[^\S\r\n]*$'
+            $joined -match '(?m)^[^\S\r\n]*ActiveColorMode[^\S\r\n]*:[^\S\r\n]*DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR[^\S\r\n]*$'
         )
         HdrSupported = [bool]($joined -match '(?m)^[^\S\r\n]*HighDynamicRangeSupported[^\S\r\n]*:[^\S\r\n]*True[^\S\r\n]*$')
         HdrUnsupported = [bool]($joined -match '(?m)^[^\S\r\n]*HighDynamicRangeSupported[^\S\r\n]*:[^\S\r\n]*False[^\S\r\n]*$')
@@ -1896,18 +2097,53 @@ function Invoke-AdvancedColorValidation {
 
 Write-RepairLog "Studio Display integrated repair started. Apply=$Apply Elevated=$(Test-IsAdministrator)"
 
+if ($recordRepairProgress) {
+    $mode = if ($AutomaticProgress) { "Automatic" } else { "Manual" }
+    Initialize-StudioDisplayRepairStatus -LogPath $LogPath -Mode $mode -ResumeExisting
+}
+
 if (($Apply -or $Elevate) -and -not (Test-IsAdministrator)) {
     try {
+        if ($recordRepairProgress) {
+            Set-StudioDisplayRepairStatus -Status Waiting -Percent 1 -Stage "等待管理员权限" -Description "Windows 需要管理员权限才能执行 USB4、HDR 和 Apple USB 控制接口的修复。"
+        }
         Start-ElevatedSelf
         Write-RepairLog "Elevated integrated repair was launched. Log will continue at: $LogPath"
         exit 0
     }
     catch {
         Write-RepairLog "Could not launch elevated integrated repair: $($_.Exception.Message)"
+        if ($recordRepairProgress) {
+            Set-StudioDisplayRepairStatus -Status Failed -Percent 0 -Stage "无法开始修复" -Description "未能启动需要管理员权限的修复程序。请查看详细日志。"
+        }
         exit 1
     }
 }
 
+if ($recordRepairProgress) {
+    Set-StudioDisplayRepairStatus -Status Running -Percent 4 -Stage "准备显示修复" -Description "正在确认 XDR 的显示拓扑和运行环境，随后检查分辨率、HDR 和亮度。"
+}
+
+if ($Apply -and $RequireConfirmedXdr -and -not (Test-ExternalOnlyScreenTopologyReady)) {
+    Write-RepairLog "Automatic repair deferred until Studio Display XDR is verified as the only active display."
+    Write-RepairTimingSummary -FinalExitCode 8
+    Complete-IntegratedRepairProgress -ExitCode 8
+    exit 8
+}
+
+$operationMutex = $null
+if ($Apply) {
+    $operationMutex = [Threading.Mutex]::new($false, 'StudioDisplayXdrTargetRefresh')
+    try { $ownsOperation = $operationMutex.WaitOne(0) }
+    catch [Threading.AbandonedMutexException] { $ownsOperation = $true }
+    if (-not $ownsOperation) {
+        $operationMutex.Dispose()
+        Write-RepairLog 'Another display repair is in progress. Deferring this attempt.'
+        Complete-IntegratedRepairProgress -ExitCode 8
+        exit 8
+    }
+}
+try {
 $exitCode = 0
 $brightnessState = $null
 $shouldValidateBrightness = $false
@@ -1915,7 +2151,32 @@ $hdrRepairFailed = $false
 $brightnessValidationFailed = $false
 $appleUsbRepairRequiresReboot = $false
 
+if ($RecoverXdrNativeHdr) {
+    if (-not $Apply -or $SkipHdr) {
+        Write-RepairLog "Native XDR HDR recovery requires -Apply and HDR verification."
+        exit 1
+    }
+    try {
+        . (Join-Path $scriptRoot "StudioDisplayXdrNativeRecovery.ps1")
+        $exitCode = Invoke-XdrNativeHdrRecovery
+    }
+    catch {
+        Write-RepairLog "Native XDR recovery stopped: $($_.Exception.Message)"
+        $exitCode = 1
+    }
+    Write-RepairLog "Native XDR recovery finished with exit code $exitCode."
+    Write-RepairTimingSummary -FinalExitCode $exitCode
+    Complete-IntegratedRepairProgress -ExitCode $exitCode
+    exit $exitCode
+}
+
 try {
+    if ($Apply -and -not $RequireConfirmedXdr) {
+        $initialConnection = Get-IntegratedStudioConnectionSnapshot
+        if ($initialConnection.Known -and $initialConnection.CanSwitch -and -not $initialConnection.ExternalOnly) {
+            Invoke-RepairStage -Label "Studio Display XDR topology preparation" -ScriptBlock { Invoke-ExternalOnlyTopologyRepair -TopologyOnly } | Out-Null
+        }
+    }
     $initialState = Invoke-RepairStage -Label "Initial resolution state probe" -ScriptBlock { Get-ResolutionLadderState }
     Write-RepairLog "Initial resolution state: $($initialState.Summary)"
 
@@ -1984,25 +2245,32 @@ try {
 
     $postRefreshState = Invoke-RepairStage -Label "5K60 mode-table settle wait" -ScriptBlock { Wait-For5K60ModeTableRecovery -ResolutionState $postRefreshState -Reason "Boot Camp-style USB4 refresh" }
 
-    if (-not $externalOnlyReady -and $postRefreshState.Has5K60Enumerated) {
-        $postLinkHdrState = Invoke-RepairStage -Label "Post-link HDR active preflight" -ScriptBlock { Get-HdrRuntimeState }
-        $postLinkExternalOnlyReady = Invoke-RepairStage -Label "Post-link external-only topology preflight" -ScriptBlock { Test-ExternalOnlyScreenTopologyReady }
-        if ($postLinkExternalOnlyReady) {
-            $externalOnlyReady = $true
-            $hdrText = if ($postLinkHdrState.HdrActive) { "HDR is already active" } else { "HDR still needs repair" }
-            Write-RepairLog "5K60 is enumerated after link refresh and external-only topology is already verified; $hdrText. Skipping the second external-only topology repair to avoid unnecessary display churn."
-        }
-        else {
-            Write-RepairLog "5K60 is now enumerated after link refresh. Re-running external-only topology repair before HDR."
-            $externalOnlyReady = Invoke-RepairStage -Label "External-only topology repair after link refresh" -ScriptBlock { Invoke-ExternalOnlyTopologyRepair }
-        }
+    $externalOnlyReady = Invoke-RepairStage -Label "Post-link external-only topology preflight" -ScriptBlock { Test-ExternalOnlyScreenTopologyReady }
+    if ($postRefreshState.Has5K60Enumerated -and (-not $externalOnlyReady -or -not $postRefreshState.HasCurrent5K)) {
+        Write-RepairLog "5K60 is enumerated after link refresh. Restoring Studio Display XDR topology and mode before HDR."
+        $externalOnlyReady = Invoke-RepairStage -Label "External-only topology repair after link refresh" -ScriptBlock { Invoke-ExternalOnlyTopologyRepair }
     }
 
     $bootCampIdentityReadyForHdr = [bool](-not $bootCampIdentityState.ActiveMs0001 -or $bootCampIdentityState.BootCampStyleReady)
-    $shouldRunHdrRepair = [bool]($externalOnlyReady -and $postRefreshState.Has5K60Enumerated -and $bootCampIdentityReadyForHdr)
+    $skipHdrAndUsbRepair = $SkipHdr -and $SkipAppleUsbRepair
+    $shouldRunHdrRepair = [bool](-not $skipHdrAndUsbRepair -and $externalOnlyReady -and $postRefreshState.Has5K60Enumerated -and $bootCampIdentityReadyForHdr)
     $shouldValidateBrightness = [bool]($postRefreshState.Has5K60Enumerated -or $postRefreshState.HasCurrent5K)
 
-    if ($shouldRunHdrRepair) {
+    $stableAutoPath = $shouldRunHdrRepair -and $AutomaticProgress -and $Apply -and $RequireConfirmedXdr -and
+        -not ($SkipHdr -or $ForceLinkRefresh -or $EnsureBootCampMonitorDriver -or $AllowHdrIdentityRollback) -and
+        $initialState.HasCurrent5K -and $initialState.Has5K60Enumerated -and $postRefreshState.HasCurrent5K
+    $brightnessHidReadyBeforeRepair = $null
+    if ($stableAutoPath) {
+        $brightnessHidReadyBeforeRepair = Invoke-RepairStage -Label "Brightness HID preflight" -ScriptBlock { Test-BrightnessHidReadyQuiet }
+    }
+    if ($stableAutoPath -and $brightnessHidReadyBeforeRepair) {
+        $persistedAppleUsbRebootGate = Get-PersistedAppleUsbRebootRequiredGate
+        Write-RepairLog "Automatic repair verified 5K60 and readable brightness. Checking HDR on the XDR monitor only."
+        $exitCode = Invoke-RepairStage -Label "XDR monitor HDR verification" -ScriptBlock {
+            Invoke-StableXdrHdrRepair -UsbConfigurationPending ([bool]$persistedAppleUsbRebootGate.Active)
+        }
+    }
+    elseif ($shouldRunHdrRepair) {
         $hdrPreflightState = Invoke-RepairStage -Label "HDR preflight" -ScriptBlock { Get-HdrRuntimeState }
         Write-RepairLog "HDR preflight: $(Format-HdrRuntimeState -State $hdrPreflightState)"
         $persistedAppleUsbRebootGate = Get-PersistedAppleUsbRebootRequiredGate
@@ -2019,10 +2287,17 @@ try {
             }
         }
 
-        $brightnessHidReadyBeforeRepair = Invoke-RepairStage -Label "Brightness HID preflight" -ScriptBlock { Test-BrightnessHidReadyQuiet }
+        if ($null -eq $brightnessHidReadyBeforeRepair) {
+            $brightnessHidReadyBeforeRepair = Invoke-RepairStage -Label "Brightness HID preflight" -ScriptBlock { Test-BrightnessHidReadyQuiet }
+        }
         $needsAppleUsbRepair = [bool](-not $hdrPreflightState.HdrActive -or -not $brightnessHidReadyBeforeRepair)
         $hdrStateAfterAppleUsbRepair = $hdrPreflightState
         $appleUsbRepairSkipReason = ""
+
+        if ($Apply -and -not (Test-ExternalOnlyScreenTopologyReady)) {
+            $needsAppleUsbRepair = $false
+            $appleUsbRepairSkipReason = "Studio Display XDR is no longer the only active display"
+        }
 
         if (
             $needsAppleUsbRepair -and
@@ -2034,7 +2309,7 @@ try {
             $appleUsbRepairRequiresReboot = $true
             $needsAppleUsbRepair = $false
             $appleUsbRepairSkipReason = "an existing Apple USB reboot-required HDR gate is active"
-            Write-RepairLog "Existing Apple USB reboot-required HDR gate is active after 5K60 recovery (source=$($persistedAppleUsbRebootGate.Source), updatedAt=$($persistedAppleUsbRebootGate.UpdatedAt), classification=$($persistedAppleUsbRebootGate.Classification)). Skipping Apple USB/HID interface repair for this pass; Windows must complete USB configuration through reboot, resume, or full Thunderbolt/USB physical re-enumeration."
+            Write-RepairLog "Existing Apple USB reboot-required HDR gate is active after 5K60 recovery (source=$($persistedAppleUsbRebootGate.Source), updatedAt=$($persistedAppleUsbRebootGate.UpdatedAt), classification=$($persistedAppleUsbRebootGate.Classification)). Apple USB/HID repair can retry after Windows reboots or a full Thunderbolt/USB reconnection is verified."
         }
 
         if ($needsAppleUsbRepair) {
@@ -2044,7 +2319,7 @@ try {
                 Write-RepairLog "Apple USB/HID interface repair returned exit code $($appleUsbRepair.ExitCode). HDR will still be attempted when needed, but Windows may keep HighDynamicRangeSupported=False until the failed XDR USB control interface is fixed."
             }
             if ($appleUsbRepairRequiresReboot) {
-                Write-RepairLog "Apple USB/HID interface repair reported APPLE_USB_REBOOT_REQUIRED. Skipping disruptive HDR identity rollback and SET_HDR_STATE for this pass; retry after reboot, resume, or a full Thunderbolt/USB physical re-enumeration."
+                Write-RepairLog "Apple USB/HID interface repair reported APPLE_USB_REBOOT_REQUIRED. Retry after Windows reboots or a full Thunderbolt/USB reconnection is verified."
             }
             $hdrStateAfterAppleUsbRepair = Invoke-RepairStage -Label "HDR preflight after Apple USB/HID repair" -ScriptBlock { Get-HdrRuntimeState }
             Write-RepairLog "HDR state after Apple USB/HID repair: $(Format-HdrRuntimeState -State $hdrStateAfterAppleUsbRepair)"
@@ -2061,6 +2336,9 @@ try {
         if ($hdrStateAfterAppleUsbRepair.HdrUnsupported -and -not $hdrStateAfterAppleUsbRepair.HdrActive) {
             if ($appleUsbRepairRequiresReboot) {
                 Write-RepairLog "HDR gate is still closed, but Apple USB parent reconfiguration is reboot-required. HDR identity rollback is intentionally skipped because monitor-INF churn cannot reopen HighDynamicRangeSupported=False while USB configuration is pending."
+            }
+            elseif ($Apply -and -not (Test-ExternalOnlyScreenTopologyReady)) {
+                Write-RepairLog "HDR identity rollback deferred because Studio Display XDR is no longer the only active display."
             }
             elseif (-not $AllowHdrIdentityRollback) {
                 Write-RepairLog "HDR gate is still closed after Apple USB/HID repair. Skipping HDR identity rollback by default because it removes/reinstalls the Boot Camp-style monitor INF and can disturb stable 5K60/brightness. Pass -AllowHdrIdentityRollback for an explicit diagnostic round."
@@ -2096,11 +2374,17 @@ try {
         }
         else {
             $hdrRepair = Invoke-RepairStage -Label "HDR state repair gate" -ScriptBlock { Invoke-HdrRepair -RestoreWcgFallback:([bool]$hdrStateAfterAppleUsbRepair.HdrUnsupported) }
-            if ($hdrRepair.ExitCode -ne 0) {
+            if ($hdrRepair.ExitCode -eq 8 -and $RequireConfirmedXdr) {
+                $exitCode = 8
+            }
+            elseif ($hdrRepair.ExitCode -ne 0) {
                 $hdrRepairFailed = $true
                 Write-RepairLog "HDR state repair did not reach HDR mode. Exit code $($hdrRepair.ExitCode). If the log shows HighDynamicRangeSupported=False, this is the Windows/driver capability gate and not a brightness-service conflict."
             }
         }
+    }
+    elseif ($skipHdrAndUsbRepair) {
+        Write-RepairLog "HDR and Apple USB/HID repair stages are paused for this 5K/brightness continuation."
     }
     elseif (-not $externalOnlyReady) {
         Write-RepairLog "HDR repair skipped because external-only topology was not verified."
@@ -2157,11 +2441,19 @@ if ($exitCode -eq 0) {
         Write-RepairLog "Final HDR state: $(Format-HdrRuntimeState -State $finalHdrState)"
     }
 
-    if (-not $finalState.Has5K60) {
+    if ($Apply -and -not (Test-ExternalOnlyScreenTopologyReady)) {
+        Write-RepairLog "Integrated repair could not verify Studio Display XDR as the only active display at completion."
+        $exitCode = if ($RequireConfirmedXdr) { 8 } else { 4 }
+    }
+    elseif (-not $finalState.Has5K60) {
         Write-RepairLog "Integrated repair finished, but 5K60 is still not enumerated. Check Thunderbolt/USB4 cable, port routing, and graphics/USB4 drivers."
         $exitCode = 2
     }
-    elseif (-not $SkipHdr -and (-not $finalHdrState -or -not $finalHdrState.Known -or -not $finalHdrState.HdrActive)) {
+    elseif ($Apply -and -not $finalState.HasCurrent5K) {
+        Write-RepairLog "Integrated repair enumerated 5K60 but Studio Display XDR is still running below 5120x2880."
+        $exitCode = 2
+    }
+    elseif (-not $SkipHdr -and (-not $finalHdrState.Known -or -not $finalHdrState.HdrSupported -or -not $finalHdrState.HdrActive)) {
         if ($finalHdrState -and $finalHdrState.HdrUnsupported) {
             Write-RepairLog "Integrated repair finished with 5K60 enumerated, but HDR is still blocked by Windows/driver capability state. Keeping WCG/brightness working, but refusing exit code 0 until HighDynamicRangeSupported=True and ActiveColorMode=HDR."
         }
@@ -2184,4 +2476,12 @@ else {
 }
 
 Write-RepairTimingSummary -FinalExitCode $exitCode
+Complete-IntegratedRepairProgress -ExitCode $exitCode
 exit $exitCode
+}
+finally {
+    if ($null -ne $operationMutex) {
+        $operationMutex.ReleaseMutex()
+        $operationMutex.Dispose()
+    }
+}

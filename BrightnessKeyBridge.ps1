@@ -6,7 +6,7 @@ param(
     [switch]$SelfTestUp,
     [switch]$SelfTestDown,
     [ValidateRange(1,100)]
-    [int]$StepPercent = 10
+    [int]$StepPercent = 5
 )
 
 $ErrorActionPreference = "Stop"
@@ -61,11 +61,20 @@ function Get-ClampedPercent {
 function Apply-BrightnessStep {
     param([bool]$Increase)
 
-    $current = Get-StudioDisplayBrightnessPercent
+    $hdrBrightness = Get-StudioDisplayHdrSdrBrightness
+    $current = if ($null -ne $hdrBrightness) {
+        [int]$hdrBrightness.Percent
+    } else {
+        Get-StudioDisplayBrightnessPercent
+    }
     $target = if ($Increase) {
         Get-ClampedPercent ($current + $StepPercent)
     } else {
         Get-ClampedPercent ($current - $StepPercent)
+    }
+
+    if ($target -eq $current) {
+        return
     }
 
     if (-not (Test-Path $coordinationRoot)) {
@@ -75,6 +84,12 @@ function Apply-BrightnessStep {
     $direction = if ($Increase) { "up" } else { "down" }
     $stamp = [DateTime]::UtcNow.ToString("o")
     Set-Content -LiteralPath $suppressionFile -Value "$stamp|$direction" -Encoding ascii
+    if ($null -ne $hdrBrightness) {
+        Set-StudioDisplayHdrSdrBrightness -Percent $target
+        Write-BridgeLog ("Applied HDR SDR content brightness step {0}%: {1}% -> {2}%." -f $StepPercent, $current, $target)
+        return
+    }
+
     Set-StudioDisplayBrightnessPercent -Percent $target
     Write-BridgeLog ("Applied fixed brightness step {0}%: {1}% -> {2}%." -f $StepPercent, $current, $target)
 }
@@ -327,7 +342,7 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
             {
                 consumerIncreaseActive = true;
                 onBrightnessUsage(true);
-                Log("Brightness increment recognized as one 10% press.");
+                Log("Brightness increment key recognized.");
             }
             return true;
         }
@@ -339,7 +354,7 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
             {
                 consumerDecreaseActive = true;
                 onBrightnessUsage(false);
-                Log("Brightness decrement recognized as one 10% press.");
+                Log("Brightness decrement key recognized.");
             }
             return true;
         }
@@ -373,7 +388,7 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
             {
                 keyboardF14Active = true;
                 onBrightnessUsage(false);
-                Log("Brightness decrement recognized from keyboard F14 as one 10% press.");
+                Log("Brightness decrement key recognized from keyboard F14.");
             }
             return;
         }
@@ -390,7 +405,7 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
             {
                 keyboardF15Active = true;
                 onBrightnessUsage(true);
-                Log("Brightness increment recognized from keyboard F15 as one 10% press.");
+                Log("Brightness increment key recognized from keyboard F15.");
             }
             return;
         }
@@ -412,7 +427,7 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
             {
                 keyboardF1Active = true;
                 onBrightnessUsage(false);
-                Log("Brightness decrement recognized from keyboard F1 as one 10% press.");
+                Log("Brightness decrement key recognized from keyboard F1.");
             }
             return;
         }
@@ -429,7 +444,7 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
             {
                 keyboardF2Active = true;
                 onBrightnessUsage(true);
-                Log("Brightness increment recognized from keyboard F2 as one 10% press.");
+                Log("Brightness increment key recognized from keyboard F2.");
             }
         }
     }
@@ -516,6 +531,7 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
 "@
 
 Add-Type -TypeDefinition $typeDefinition -ReferencedAssemblies @("System.Windows.Forms.dll")
+Initialize-StudioDisplayHdrSdrNative
 
 if ($SelfTestUp -or $SelfTestDown) {
     Apply-BrightnessStep -Increase:$SelfTestUp

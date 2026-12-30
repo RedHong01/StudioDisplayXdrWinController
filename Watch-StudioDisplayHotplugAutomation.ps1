@@ -41,7 +41,16 @@ $pidPath = Join-Path $installRoot "StudioDisplayPassiveHotplugObserver.pid"
 $powershellExe = Resolve-StudioDisplayPowerShellExe
 $schtasksExe = Join-Path $env:SystemRoot "System32\schtasks.exe"
 $resolutionLadderScript = Join-Path $installRoot "Test-StudioDisplayResolutionLadder.ps1"
-$advancedColorScript = Join-Path $installRoot "Get-StudioDisplayAdvancedColorState.ps1"
+$displayHelperError = $null
+try {
+    . (Join-Path $installRoot "StudioDisplayHid.ps1")
+}
+catch {
+    $displayHelperError = $_.Exception.Message
+}
+finally {
+    $ErrorActionPreference = "Continue"
+}
 
 New-Item -ItemType Directory -Force -Path $reportsRoot -ErrorAction SilentlyContinue | Out-Null
 
@@ -494,27 +503,54 @@ function Get-ResolutionSnapshot {
 }
 
 function Get-HdrSnapshot {
-    if (-not (Test-Path -LiteralPath $advancedColorScript)) {
-        return $null
+    $sample = [pscustomobject]@{
+        ExitCode = 1
+        Known = $false
+        Reason = $displayHelperError
+        TargetKey = $null
+        MonitorDevicePath = $null
+        HdrSupported = $null
+        HdrUnsupported = $null
+        HdrActive = $null
+        WcgActive = $null
+        HdrUserEnabled = $null
     }
-
-    $result = Invoke-ReadOnlyScript -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $advancedColorScript, "-SkipDxDiagFallback")
-    $text = [string]$result.Text
-    $supported = [bool]($text -match '(?m)^\s*HighDynamicRangeSupported\s*:\s*True\s*$')
-    $unsupported = [bool]($text -match '(?m)^\s*HighDynamicRangeSupported\s*:\s*False\s*$')
-    $active = [bool](
-        $text -match '(?m)^\s*ActiveColorMode\s*:\s*DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR\s*$' -or
-        $text -match '(?m)^\s*HighDynamicRangeUserEnabled\s*:\s*True\s*$'
-    )
-    $wcg = [bool]($text -match '(?m)^\s*ActiveColorMode\s*:\s*DISPLAYCONFIG_ADVANCED_COLOR_MODE_WCG\s*$')
-
-    return [pscustomobject]@{
-        ExitCode = $result.ExitCode
-        HdrSupported = $supported
-        HdrUnsupported = $unsupported
-        HdrActive = $active
-        WcgActive = $wcg
+    if ($displayHelperError) { return $sample }
+    try {
+        $before = Get-StudioDisplayConnectionSnapshot
+        if (-not ($before.Known -and $before.StudioActive -and $before.StudioTargetKey -and $before.StudioMonitorDevicePath)) {
+            $sample.Reason = 'ActiveXdrUnavailable'
+            return $sample
+        }
+        $sample.TargetKey = $before.StudioTargetKey
+        $sample.MonitorDevicePath = $before.StudioMonitorDevicePath
+        $color = Get-StudioDisplayScopedXdrColor -Connection $before
+        $after = Get-StudioDisplayConnectionSnapshot
+        if (-not ($after.Known -and $after.StudioActive) -or
+            $after.StudioTargetKey -ne $sample.TargetKey -or $after.StudioMonitorDevicePath -ne $sample.MonitorDevicePath) {
+            $sample.Reason = 'TargetChangedDuringQuery'
+            return $sample
+        }
+        if (-not $color -or $color.HighDynamicRangeSupported -isnot [bool] -or
+            $color.ActiveColorMode -notin @('DISPLAYCONFIG_ADVANCED_COLOR_MODE_SDR','DISPLAYCONFIG_ADVANCED_COLOR_MODE_WCG','DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR')) {
+            $sample.Reason = 'ScopedColorUnavailable'
+            return $sample
+        }
+        $active = $color.ActiveColorMode -eq 'DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR'
+        if ($active -and (-not $color.HighDynamicRangeSupported -or -not $color.AdvancedColorEnabled)) {
+            $sample.Reason = 'InconsistentHdrState'
+            return $sample
+        }
+        $sample.Known = $true
+        $sample.ExitCode = 0
+        $sample.HdrSupported = $color.HighDynamicRangeSupported
+        $sample.HdrUnsupported = -not $color.HighDynamicRangeSupported
+        $sample.HdrActive = $active
+        $sample.WcgActive = $color.ActiveColorMode -eq 'DISPLAYCONFIG_ADVANCED_COLOR_MODE_WCG'
+        $sample.HdrUserEnabled = $color.HighDynamicRangeUserEnabled
     }
+    catch { $sample.Reason = $_.Exception.Message }
+    return $sample
 }
 
 function Get-AppleUsbSnapshot {
@@ -648,9 +684,7 @@ function Write-Snapshot {
         Add-Issue -Issue "HdrCapabilityGateClosed"
     }
     if ($usb -and $usb.QueryOk -and $usb.FailedMi08Mi09Count -gt 0 -and (
-            (-not $hdr) -or
-            (-not $hdr.HdrActive) -or
-            $hdr.HdrUnsupported -or
+            ($hdr.Known -and -not $hdr.HdrActive) -or
             ($resolution -and -not $resolution.FiveK60Enumerated)
         )) {
         Add-Issue -Issue "AppleUsbMi08Mi09FailedStart"

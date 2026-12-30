@@ -1,5 +1,5 @@
-[CmdletBinding()]
-param()
+﻿[CmdletBinding()]
+param([switch]$ReloadWithoutDisplayRepair)
 
 $ErrorActionPreference = "Stop"
 
@@ -36,8 +36,12 @@ $autoRepairTaskRegistrarScript = Join-Path $installRoot "Register-StudioDisplayA
 $hotplugAutomationTestScript = Join-Path $installRoot "Test-StudioDisplayHotplugAutomation.ps1"
 $passiveHotplugObserverScript = Join-Path $installRoot "Watch-StudioDisplayHotplugAutomation.ps1"
 $repairProgressScript = Join-Path $installRoot "Show-StudioDisplayRepairProgress.ps1"
+$repairStatusScript = Join-Path $installRoot "StudioDisplayRepairStatus.ps1"
+$targetRefreshScript = Join-Path $installRoot "Refresh-StudioDisplayXdrTarget.ps1"
+$targetRefreshMutexName = "StudioDisplayXdrTargetRefresh"
 $advancedColorScript = Join-Path $installRoot "Get-StudioDisplayAdvancedColorState.ps1"
 $hdrStateScript = Join-Path $installRoot "Set-StudioDisplayHdrState.ps1"
+$externalModeRepairScript = Join-Path $installRoot "Repair-StudioDisplayExternalMode.ps1"
 $resolutionLadderScript = Join-Path $installRoot "Test-StudioDisplayResolutionLadder.ps1"
 $brightnessInputTraceScript = Join-Path $installRoot "Trace-StudioDisplayBrightnessInput.ps1"
 $hidHelperScript = Join-Path $installRoot "StudioDisplayHid.ps1"
@@ -65,9 +69,6 @@ $brightnessBridgeMutexName = "StudioDisplayBrightnessKeyBridge"
 $hdrScreenshotGuardMutexName = "StudioDisplayHdrScreenshotGuard"
 $statusTooltipRunning = "${appName}: Running"
 $statusTooltipStopped = "${appName}: Brightness control stopped"
-$studioDisplayMonitorPattern = "DISPLAY\\APPA|Studio Display|StudioDisplay|Pro Display XDR|Display XDR"
-$studioDisplayUsbPattern = "VID_05AC&PID_1114|VID_05AC&PID_1116|USB4\\VID_8087&PID_5786|Studio Display|Studio Display XDR|Pro Display XDR|Apple.*Studio Display"
-$studioDisplayPnpCheckCooldownSeconds = 15
 $hdrActivationCooldownSeconds = 45
 $integratedRepairCooldownSeconds = 45
 $integratedRepairSettleSeconds = 15
@@ -115,6 +116,12 @@ public static class StudioDisplayUser32 {
 
     [DllImport("user32.dll")]
     public static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindowAsync(IntPtr hWnd, int command);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
 }
 "@
 
@@ -123,6 +130,17 @@ function Write-AppLog {
 
     $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss.fff"
     Add-Content -LiteralPath $logPath -Value "$timestamp $Message" -ErrorAction SilentlyContinue
+}
+
+try {
+    . $hidHelperScript
+}
+catch {
+    Write-AppLog "Could not load display brightness controls: $($_.Exception.Message)"
+}
+
+if (Test-Path -LiteralPath $repairStatusScript) {
+    . $repairStatusScript
 }
 
 function Test-IsAdministrator {
@@ -520,8 +538,7 @@ function Start-BrightnessKeyBridge {
         "-WindowStyle", "Hidden",
         "-ExecutionPolicy", "Bypass",
         "-File", $brightnessBridgeScript,
-        "-EnableLogging",
-        "-StepPercent", "10"
+        "-EnableLogging"
     )
 
     Start-Sleep -Seconds 2
@@ -868,7 +885,7 @@ function Get-StudioDisplayPhysicalReenumerationMarker {
         $marker = Get-Content -LiteralPath $physicalReenumerationStateFile -Raw -ErrorAction Stop | ConvertFrom-Json
         $updatedAt = [DateTime]::MinValue
         [void][DateTime]::TryParse([string]$marker.UpdatedAt, [ref]$updatedAt)
-        if ($updatedAt -eq [DateTime]::MinValue) {
+        if ($marker.Version -ne 2 -or $updatedAt -eq [DateTime]::MinValue -or $updatedAt -gt (Get-Date)) {
             return $null
         }
 
@@ -878,7 +895,7 @@ function Get-StudioDisplayPhysicalReenumerationMarker {
         }
 
         $event = [string]$marker.Event
-        if ($event -notmatch 'Disconnected|Reconnected|PowerResume|HdrGateOpened') {
+        if ($event -ne "Reconnected") {
             return $null
         }
 
@@ -933,35 +950,9 @@ function Get-StudioDisplayLastFailureState {
         $updatedAt = [DateTime]::MinValue
         [void][DateTime]::TryParse([string]$failureState.UpdatedAt, [ref]$updatedAt)
         $marker = Get-StudioDisplayPhysicalReenumerationMarker
-        $markerNearFailure = [bool](
-            $marker -and
-            (
-                $updatedAt -eq [DateTime]::MinValue -or
-                [Math]::Abs(($updatedAt - $marker.UpdatedAt).TotalMinutes) -le 30 -or
-                $marker.UpdatedAt -gt $updatedAt
-            )
-        )
-        if ([bool]$failureState.AppleUsbRebootRequired -and $markerNearFailure) {
-            $needsMigration = [bool](
-                -not [bool]$failureState.WindowsRestartRequired -or
-                -not [bool]$failureState.PhysicalReenumerationAlreadyObserved -or
-                -not ($failureState.PSObject.Properties.Name -contains "PhysicalReenumerationMarker")
-            )
-            $failureState | Add-Member -NotePropertyName WindowsRestartRequired -NotePropertyValue $true -Force
-            $failureState | Add-Member -NotePropertyName PhysicalReenumerationAlreadyObserved -NotePropertyValue $true -Force
-            $failureState | Add-Member -NotePropertyName PhysicalReenumerationMarker -NotePropertyValue ([pscustomobject]@{
-                UpdatedAt = $marker.UpdatedAt.ToString("o")
-                Event = [string]$marker.Event
-                Reason = [string]$marker.Reason
-            }) -Force
-            $failureState | Add-Member -NotePropertyName NextAction -NotePropertyValue "Windows reported pnputil 3010/reboot-required after a fresh Studio Display physical re-enumeration marker. Preserve 5K60/brightness and wait for a Windows restart or system-level USB stack reset; repeated hot-plug alone has already been tried in this boot." -Force
-
-            if ($needsMigration) {
-                $failureState |
-                    ConvertTo-Json -Depth 8 |
-                    Set-Content -LiteralPath $lastFailureStateFile -Encoding ascii -ErrorAction Stop
-                Write-AppLog "Migrated legacy Studio Display Apple USB 3010 failure state to WindowsRestartRequired because a nearby physical re-enumeration marker was observed."
-            }
+        if ($marker -and $updatedAt -ne [DateTime]::MinValue -and $marker.UpdatedAt -gt $updatedAt) {
+            # Keep the original USB result on disk until the scheduled worker consumes the reconnect.
+            return $null
         }
 
         return $failureState
@@ -994,22 +985,53 @@ function Save-StudioDisplayPhysicalReenumerationState {
     )
 
     try {
+        $recordedAt = Get-Date
         $state = [ordered]@{
-            Version = 1
-            UpdatedAt = (Get-Date).ToString("o")
+            Version = 2
+            UpdatedAt = $recordedAt.ToString("o")
             Event = $Event
             Reason = $Reason
-            DisplayTopologySignature = [string]$script:lastDisplayTopologySignature
+            DisplayTopologySignature = [string]$script:hotplugState.StableSignature
         }
 
         $state |
             ConvertTo-Json -Depth 4 |
             Set-Content -LiteralPath $physicalReenumerationStateFile -Encoding ascii -ErrorAction Stop
+        if ($Event -eq "Reconnected") { $script:pendingNativeHdrReconnectAt = $recordedAt }
         Write-AppLog "Recorded Studio Display physical re-enumeration marker. event=$Event reason=$Reason."
+        return $true
     }
     catch {
         Write-AppLog "Could not record Studio Display physical re-enumeration marker for $Reason`: $($_.Exception.Message)"
+        return $false
     }
+}
+
+function Publish-StudioDisplayNativeHdrRequest {
+    $ErrorActionPreference = "Stop"
+    if (-not $script:pendingNativeHdrReconnectAt) { return }
+
+    $connection = Get-StudioDisplayConnectionSnapshot
+    if (-not ($connection.Known -and $connection.ExternalOnly -and $connection.CanSwitch -and
+            $connection.StudioTargetKey -and $connection.StudioMonitorDevicePath)) { return }
+    $ticks = $script:pendingNativeHdrReconnectAt.ToUniversalTime().Ticks
+    $path = Join-Path $reportsRoot "StudioDisplayNativeHdrReconnect-$ticks.pending"
+    # The scheduled worker owns this request once it atomically renames it to .claimed.
+    if (-not ([IO.File]::Exists($path) -or [IO.File]::Exists([IO.Path]::ChangeExtension($path, "claimed")))) {
+        [IO.Directory]::CreateDirectory($reportsRoot) | Out-Null
+        $stage = "$path.$([guid]::NewGuid().ToString('N')).tmp"
+        try {
+            [IO.File]::WriteAllText($stage, (@{
+                TargetKey = $connection.StudioTargetKey
+                MonitorDevicePath = $connection.StudioMonitorDevicePath
+            } | ConvertTo-Json -Compress))
+            [IO.File]::Move($stage, $path)
+        }
+        finally {
+            if ([IO.File]::Exists($stage)) { [IO.File]::Delete($stage) }
+        }
+    }
+    $script:pendingNativeHdrReconnectAt = $null
 }
 
 function Test-StudioDisplayFailureNeedsPhysicalReenumeration {
@@ -1120,76 +1142,98 @@ function Clear-StudioDisplayStaleAutomationMaintenanceStateAfterBoot {
 }
 
 function Test-StudioDisplayConnected {
-    try {
-        $studioDisplay = Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID -ErrorAction Stop |
-            Where-Object {
-                $friendlyName = if ($_.UserFriendlyName) { [string]::new([char[]]$_.UserFriendlyName).Trim([char]0) } else { "" }
-                $_.InstanceName -match $studioDisplayMonitorPattern -or
-                $friendlyName -match $studioDisplayMonitorPattern
-            } |
-            Select-Object -First 1
+    $connection = Get-StudioDisplayConnectionSnapshot
+    return [bool]($connection.Known -and $connection.StudioAvailable)
+}
 
-        if ($studioDisplay) {
-            return $true
+function New-StudioDisplayHotplugState {
+    param([switch]$SkipStartup)
+
+    return [pscustomobject]@{
+        CandidateSignature = $null
+        StableSignature = $null
+        MatchingSamples = 0
+        AbsentSamples = 0
+        PresentSamples = 0
+        ConfirmedAbsent = $false
+        CandidateSuppressed = $false
+        Ready = $false
+        UsbOnly = $false
+        PendingReason = if ($SkipStartup) { $null } else { "Startup" }
+    }
+}
+
+function Update-StudioDisplayHotplugState {
+    param(
+        [object]$State,
+        [object]$Connection,
+        [switch]$PowerResume,
+        [switch]$SuppressTopologyChange
+    )
+
+    $State.Ready = $false
+    $State.UsbOnly = $false
+    if ($PowerResume) {
+        $State.MatchingSamples = 0
+        $State.AbsentSamples = 0
+        $State.PresentSamples = 0
+        if ($State.PendingReason -ne "Reconnect") {
+            $State.PendingReason = "Resume"
         }
     }
-    catch {
-        Write-AppLog "Studio Display WMI monitor check failed: $($_.Exception.Message)"
+
+    if (-not $Connection.Known) {
+        $State.MatchingSamples = 0
+        $State.AbsentSamples = 0
+        $State.PresentSamples = 0
+        return
     }
 
-    try {
-        $studioDisplay = Get-CimInstance Win32_DesktopMonitor -ErrorAction Stop |
-            Where-Object {
-                $_.PNPDeviceID -match $studioDisplayMonitorPattern -or
-                $_.Name -match $studioDisplayMonitorPattern
-            } |
-            Select-Object -First 1
+    if ($State.CandidateSignature -ne $Connection.Signature -or $State.MatchingSamples -eq 0) {
+        $State.CandidateSignature = $Connection.Signature
+        $State.CandidateSuppressed = [bool]$SuppressTopologyChange
+        $State.MatchingSamples = 1
+    }
+    else {
+        $State.MatchingSamples = 2
+    }
 
-        if ($studioDisplay) {
-            return $true
+    if ($SuppressTopologyChange) {
+        $State.ConfirmedAbsent = $false
+        $State.CandidateSuppressed = $true
+    }
+    if (-not $SuppressTopologyChange -and -not $State.CandidateSuppressed -and
+        -not $Connection.StudioAvailable -and -not $Connection.StudioActive -and $Connection.UsbPresent -eq $false) {
+        $State.AbsentSamples = [Math]::Min(2, ($State.AbsentSamples + 1))
+        if ($State.AbsentSamples -eq 2) {
+            $State.ConfirmedAbsent = $true
         }
     }
-    catch {
-        Write-AppLog "Studio Display desktop monitor check failed: $($_.Exception.Message)"
+    else {
+        $State.AbsentSamples = 0
+    }
+    $State.PresentSamples = if ($Connection.UsbPresent -eq $true) {
+        [Math]::Min(2, ($State.PresentSamples + 1))
+    }
+    else {
+        0
     }
 
-    if ($script:lastStudioDisplayPnpCheckAt -and
-        ((Get-Date) - $script:lastStudioDisplayPnpCheckAt).TotalSeconds -lt $studioDisplayPnpCheckCooldownSeconds) {
-        return $script:lastStudioDisplayPnpCheckResult
+    if ($State.MatchingSamples -lt 2) {
+        return
     }
 
-    $script:lastStudioDisplayPnpCheckAt = Get-Date
-    $script:lastStudioDisplayPnpCheckResult = $false
-
-    try {
-        $studioDisplay = Get-PnpDevice -PresentOnly -ErrorAction Stop |
-            Where-Object {
-                $_.FriendlyName -match $studioDisplayUsbPattern -or
-                $_.InstanceId -match $studioDisplayUsbPattern
-            } |
-            Select-Object -First 1
-
-        $script:lastStudioDisplayPnpCheckResult = [bool]$studioDisplay
-        return $script:lastStudioDisplayPnpCheckResult
+    $State.Ready = [bool]$Connection.StudioAvailable
+    $State.UsbOnly = [bool](-not $Connection.StudioAvailable -and $State.PresentSamples -eq 2)
+    if ($State.Ready -and $State.ConfirmedAbsent -and $State.PresentSamples -eq 2) {
+        $State.ConfirmedAbsent = $false
+        $State.PendingReason = "Reconnect"
     }
-    catch {
-        Write-AppLog "Studio Display PnP connection check failed: $($_.Exception.Message)"
-        try {
-            $pnpEntities = Get-CimInstance Win32_PnPEntity -ErrorAction Stop |
-                Where-Object {
-                    $_.Name -match $studioDisplayUsbPattern -or
-                    $_.DeviceID -match $studioDisplayUsbPattern
-                } |
-                Select-Object -First 1
-
-            $script:lastStudioDisplayPnpCheckResult = [bool]$pnpEntities
-            return $script:lastStudioDisplayPnpCheckResult
-        }
-        catch {
-            Write-AppLog "Studio Display CIM PnP connection check failed: $($_.Exception.Message)"
-            return $false
-        }
+    elseif ($State.Ready -and $State.StableSignature -and $State.StableSignature -ne $Connection.Signature -and
+        -not $State.PendingReason -and -not $SuppressTopologyChange -and -not $State.CandidateSuppressed) {
+        $State.PendingReason = "Topology"
     }
+    $State.StableSignature = $Connection.Signature
 }
 
 function Test-ForegroundFullscreenWindow {
@@ -1222,27 +1266,6 @@ function Test-ForegroundFullscreenWindow {
     }
 }
 
-function Get-DisplayTopologySignature {
-    try {
-        $screens = @([System.Windows.Forms.Screen]::AllScreens)
-        if (-not $screens) {
-            return "screens=0"
-        }
-
-        $screenText = $screens |
-            Sort-Object DeviceName |
-            ForEach-Object {
-                "{0}|primary={1}|bounds={2}|work={3}|bpp={4}" -f $_.DeviceName, $_.Primary, $_.Bounds.ToString(), $_.WorkingArea.ToString(), $_.BitsPerPixel
-            }
-
-        return "screens=$($screens.Count); " + ($screenText -join "; ")
-    }
-    catch {
-        Write-AppLog "Display topology signature check failed: $($_.Exception.Message)"
-        return "unknown"
-    }
-}
-
 function Get-DisplayRepairBlockReason {
     if ($displayRepairBlockedProcessNames.Count -gt 0) {
         $blockingProcess = Get-Process -Name $displayRepairBlockedProcessNames -ErrorAction SilentlyContinue |
@@ -1263,6 +1286,7 @@ function Invoke-StudioDisplayIntegratedRepair {
     param(
         [string]$Reason = "manual",
         [switch]$Automatic,
+        [switch]$RecoverXdrNativeHdr,
         [switch]$AllowForegroundCriticalRepair
     )
 
@@ -1296,6 +1320,7 @@ function Invoke-StudioDisplayIntegratedRepair {
                 $previousErrorActionPreference = $ErrorActionPreference
                 $ErrorActionPreference = "Continue"
                 try {
+                    Publish-StudioDisplayNativeHdrRequest
                     $taskOutput = & $schtasksExe /Run /TN $autoRepairTaskName 2>&1
                     $taskExitCode = $LASTEXITCODE
                 }
@@ -1333,6 +1358,7 @@ function Invoke-StudioDisplayIntegratedRepair {
             "-RestartAppleUsb4Router",
             "-Reason", "`"$Reason`""
         )
+        if ($RecoverXdrNativeHdr) { $repairArgs += "-RecoverXdrNativeHdr" }
         if (-not (Test-Path $repairProgressScript)) {
             $repairArgs = @(
                 "-NoProfile",
@@ -1341,6 +1367,7 @@ function Invoke-StudioDisplayIntegratedRepair {
                 "-Apply",
                 "-RestartAppleUsb4Router"
             )
+            if ($RecoverXdrNativeHdr) { $repairArgs += @("-RecoverXdrNativeHdr", "-RequireConfirmedXdr") }
             $startParams = @{
                 FilePath = $powershellExe
                 WorkingDirectory = $installRoot
@@ -1364,7 +1391,7 @@ function Invoke-StudioDisplayIntegratedRepair {
             Start-Process @startParams
         }
 
-        Write-AppLog "Started integrated Studio Display repair for $Reason. Active MS_0001 sessions use the Boot Camp-style monitor identity as the single default HDR pipeline; Generic/Digital Flat Panel fallback is diagnostic-only."
+        Write-AppLog "Started integrated Studio Display repair for $Reason. RecoverXdrNativeHdr=$RecoverXdrNativeHdr"
         return $true
     }
     catch {
@@ -1440,6 +1467,8 @@ function Invoke-StudioDisplayDeepIntegratedRepair {
 }
 
 function Get-StudioDisplayResolutionRuntimeState {
+    param([string]$DeviceName)
+
     if (-not (Test-Path $resolutionLadderScript)) {
         Write-AppLog "Resolution ladder probe skipped because script is missing."
         return [pscustomobject]@{
@@ -1452,7 +1481,8 @@ function Get-StudioDisplayResolutionRuntimeState {
     }
 
     try {
-        $probeOutput = @(& $powershellExe -NoProfile -ExecutionPolicy Bypass -File $resolutionLadderScript 2>&1)
+        $scopeArgs = if ($DeviceName) { @("-DeviceName", $DeviceName) }
+        $probeOutput = @(& $powershellExe -NoProfile -ExecutionPolicy Bypass -File $resolutionLadderScript @scopeArgs 2>&1)
         $probeExitCode = $LASTEXITCODE
         $probeText = ($probeOutput -join "`n")
         if ($probeExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($probeText)) {
@@ -1466,9 +1496,12 @@ function Get-StudioDisplayResolutionRuntimeState {
             }
         }
 
+        $current5K = [regex]::Match($probeText, '(?m)^Current mode:[^\S\r\n]+5120x2880@(\d+)Hz')
         return [pscustomobject]@{
             Known = $true
-            HasCurrent5K = [bool]($probeText -match '(?m)^Current mode:[^\S\r\n]+5120x2880@')
+            HasCurrent5K = $current5K.Success
+            Current5KRefreshRate = [int]$current5K.Groups[1].Value
+            HasCurrent5K60OrHigher = $current5K.Success -and [int]$current5K.Groups[1].Value -ge 59
             Has5K60Enumerated = [bool](
                 $probeText -match '(?m)^5K 60Hz legacy Studio Display fallback[^\r\n]*[^\S\r\n]+5120[^\S\r\n]+2880[^\S\r\n]+60[^\S\r\n]+True(?:[^\S\r\n]|$)' -or
                 $probeText -match '(?m)^Best enumerated mode:[^\S\r\n]+5120x2880@60Hz[^\S\r\n]*$'
@@ -1523,10 +1556,7 @@ function Get-StudioDisplayHdrRuntimeState {
 
         return [pscustomobject]@{
             Known = $true
-            HdrActive = [bool](
-                $probeText -match '(?m)^[^\S\r\n]*ActiveColorMode[^\S\r\n]*:[^\S\r\n]*DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR[^\S\r\n]*$' -or
-                $probeText -match '(?m)^[^\S\r\n]*HighDynamicRangeUserEnabled[^\S\r\n]*:[^\S\r\n]*True[^\S\r\n]*$'
-            )
+            HdrActive = [bool]($probeText -match '(?m)^[^\S\r\n]*ActiveColorMode[^\S\r\n]*:[^\S\r\n]*(?:DISPLAYCONFIG_ADVANCED_COLOR_MODE_)?HDR[^\S\r\n]*\r?$')
             HdrSupported = [bool]($probeText -match '(?m)^[^\S\r\n]*HighDynamicRangeSupported[^\S\r\n]*:[^\S\r\n]*True[^\S\r\n]*$')
             HdrUnsupported = [bool]($probeText -match '(?m)^[^\S\r\n]*HighDynamicRangeSupported[^\S\r\n]*:[^\S\r\n]*False[^\S\r\n]*$')
             WcgActive = [bool](
@@ -1611,6 +1641,9 @@ function Test-StudioDisplayIntegratedRepairProcessRunning {
             }
 
             foreach ($scriptName in $repairScriptNames) {
+                if ($scriptName -eq "Show-StudioDisplayRepairProgress.ps1" -and $commandLine -match '(?i)(?:^|\s)-MonitorOnly(?:\s|$)') {
+                    continue
+                }
                 if ($commandLine.IndexOf($scriptName, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
                     return $true
                 }
@@ -2429,16 +2462,15 @@ function Invoke-StudioDisplayHdrActivation {
         [switch]$Automatic
     )
 
-    if (-not (Test-StudioDisplayConnected)) {
-        Write-AppLog "Skipped display pipeline restore for $Reason because Studio Display is not connected."
-        Save-StudioDisplayPipelineDecision -Reason $Reason -Stage "Disconnected" -Action "Skip" -Detail "Studio Display evidence is absent; refusing to repair a non-Apple target."
-        $script:pendingHdrRepair = $false
-        Set-StudioDisplayIntegratedRepairIdle
+    $connection = Get-StudioDisplayConnectionSnapshot
+    if (-not ($connection.Known -and $connection.ExternalOnly)) {
+        $script:pendingHdrRepair = $true
         return $false
     }
 
     $repairMonitorState = Update-StudioDisplayIntegratedRepairMonitor -Reason $Reason
     if ($repairMonitorState -eq "Restored") {
+        $script:pendingNativeHdrReconnectAt = $null
         Save-StudioDisplayPipelineDecision -Reason $Reason -Stage "ExistingRepairVerified" -Action "Complete" -Detail "An in-flight integrated repair reached current 5K, enumerated 5K60, and active HDR."
         return $true
     }
@@ -2463,6 +2495,7 @@ function Invoke-StudioDisplayHdrActivation {
 
     $resolutionState = Get-StudioDisplayResolutionRuntimeState
     $state = Get-StudioDisplayHdrRuntimeState
+    if ($state.HdrSupported -or $state.HdrActive) { $script:pendingNativeHdrReconnectAt = $null }
     $pipelineAlreadyStable = Test-StudioDisplayPipelineStable -ResolutionState $resolutionState -HdrState $state
     $allowForegroundCriticalRepair = [bool](
         $Automatic -and
@@ -2486,6 +2519,13 @@ function Invoke-StudioDisplayHdrActivation {
         -not $resolutionState.Has5K60Enumerated
     )
 
+    if ($Automatic -and $now -lt $script:hotplugExternalReadyAt.AddSeconds(15) -and
+        ($resolutionNeedsDeepRepair -or (-not $state.HdrActive -and -not $state.HdrSupported))) {
+        $script:pendingHdrRepair = $true
+        Save-StudioDisplayPipelineDecision -Reason $Reason -Stage "ExternalTargetCapabilitiesSettling" -Action "Wait" -Detail "The external path is active. Allowing Windows to publish its 5K mode table and HDR capabilities before starting integrated repair." -ResolutionState $resolutionState -HdrState $state
+        return $false
+    }
+
     if ($resolutionNeedsDeepRepair) {
         $hdrGateOpenDuringResolutionSettle = [bool](
             $state -and
@@ -2505,11 +2545,11 @@ function Invoke-StudioDisplayHdrActivation {
             ) {
                 Reset-StudioDisplayHdrGateBlock -Reason $hdrOpenedGateReason
                 Clear-StudioDisplayLastFailureState -Reason $hdrOpenedGateReason
-                Save-StudioDisplayPhysicalReenumerationState -Event "HdrGateOpened" -Reason $hdrOpenedGateReason
             }
 
             if (-not $script:hdrActiveResolutionSettleUntil -or $script:hdrActiveResolutionSettleUntil -le [DateTime]::MinValue) {
-                $script:hdrActiveResolutionSettleUntil = $now.AddSeconds($hdrActiveResolutionSettleSeconds)
+                $settleStart = if ($script:hotplugExternalReadyAt -gt [DateTime]::MinValue) { $script:hotplugExternalReadyAt } else { $now }
+                $script:hdrActiveResolutionSettleUntil = $settleStart.AddSeconds($hdrActiveResolutionSettleSeconds)
                 $resolutionText = if ($resolutionState.Known) { "current5K=$($resolutionState.HasCurrent5K), 5K60Enumerated=$($resolutionState.Has5K60Enumerated)" } else { "resolution state unknown" }
                 Write-AppLog "HDR gate is already open during $Reason, but the 5K mode table is still settling. $resolutionText; hdrSupported=$($state.HdrSupported), hdrActive=$($state.HdrActive). Waiting up to ${hdrActiveResolutionSettleSeconds}s before any Boot Camp-style rebuild so a fresh hot-plug does not destroy a recovered HDR state."
             }
@@ -2604,7 +2644,8 @@ function Invoke-StudioDisplayHdrActivation {
                 "-WindowStyle", "Hidden",
                 "-ExecutionPolicy", "Bypass",
                 "-File", $hdrStateScript,
-                "-Enable"
+                "-Enable",
+                "-RequireStudioDisplayOnly"
             )
             $script:pendingHdrRepair = $true
             Write-AppLog "Started lightweight HDR restore for $Reason because 5K60 is stable and HighDynamicRangeSupported=True but HDR is not active; HDR will stay pending until the next probe verifies it."
@@ -2629,40 +2670,27 @@ function Invoke-StudioDisplayHdrActivation {
         if ($script:hdrGateRequiresPhysicalReenumeration -and $script:hdrGateBlockedUntil -and $now -lt $script:hdrGateBlockedUntil) {
             $script:pendingHdrRepair = $true
             $failureState = Get-StudioDisplayLastFailureState
-            $requiresUsbReboot = [bool]($failureState -and [bool]$failureState.AppleUsbRebootRequired)
-            $requiresWindowsRestart = [bool]($failureState -and ([bool]$failureState.WindowsRestartRequired -or ([bool]$failureState.AppleUsbRebootRequired -and [bool]$failureState.PhysicalReenumerationAlreadyObserved)))
+            $requiresWindowsRestart = [bool]($failureState -and ($failureState.AppleUsbRebootRequired -or $failureState.WindowsRestartRequired))
             $waitDetail = if ($requiresWindowsRestart) {
-                "5K60 is stable, Windows reports HighDynamicRangeSupported=False, and Apple USB parent reconfiguration returned pnputil 3010 after a fresh physical re-enumeration marker. Waiting for Windows restart instead of another hot-plug loop."
-            }
-            elseif ($requiresUsbReboot) {
-                "5K60 is stable, Windows reports HighDynamicRangeSupported=False, and the last Apple USB parent restart returned pnputil 3010/reboot-required."
+                "5K60 is stable and HDR is unavailable. Windows returned 3010 for Apple USB configuration. The current repair has ended; reevaluate after a confirmed new connection or restart."
             }
             else {
                 "5K60 is stable, Windows reports HighDynamicRangeSupported=False, and the last failure indicates Apple USB MI_08/MI_09 failed-start."
             }
-            $decisionDetail = if ($requiresWindowsRestart) {
-                "5K60 is stable but HDR support is blocked after Apple USB parent reconfiguration returned pnputil 3010 even after physical re-enumeration; waiting for Windows restart rather than repeating hot-plug repair."
-            }
-            elseif ($requiresUsbReboot) {
-                "5K60 is stable but HDR support is blocked after Apple USB parent reconfiguration returned pnputil 3010; waiting for reboot, resume, or full Thunderbolt/USB re-enumeration."
-            }
-            else {
-                "5K60 is stable but HDR support is blocked by a previous Apple USB control-interface failed-start; waiting for physical Thunderbolt/USB re-enumeration."
-            }
             $maintenanceStage = if ($requiresWindowsRestart) { "HdrGateWaitingForWindowsRestart" } else { "HdrGateWaitingForPhysicalReenumeration" }
-            $maintenanceAction = if ($requiresWindowsRestart) { "WaitForWindowsRestart" } else { "WaitForReconnectOrResume" }
+            $maintenanceAction = if ($requiresWindowsRestart) { "WaitForRestartOrReconnect" } else { "WaitForReconnectOrResume" }
             $pipelineStage = if ($requiresWindowsRestart) { "HdrCapabilityGateWaitingForWindowsRestart" } else { "HdrCapabilityGateWaitingForPhysicalReenumeration" }
             if (($now - $script:lastHdrGateBlockedLogAt).TotalSeconds -ge $hdrGateBlockedLogCooldownSeconds) {
                 $script:lastHdrGateBlockedLogAt = $now
                 if ($requiresWindowsRestart) {
-                    Write-AppLog "Deferred HDR deep repair for $Reason because Apple USB parent reconfiguration reported 3010 after physical re-enumeration. Stable 5K60 is preserved; waiting for Windows restart instead of looping hot-plug repair."
+                    Write-AppLog "Deferred HDR deep repair for $Reason because Apple USB configuration returned 3010. Keeping 5K60 available while waiting for a verified new connection or Windows restart."
                 }
                 else {
                     Write-AppLog "Deferred HDR deep repair for $Reason because the previous failure requires reboot/resume or fresh Thunderbolt/USB physical re-enumeration. Stable 5K60 is preserved instead of looping."
                 }
             }
             Save-StudioDisplayAutomationMaintenanceState -Stage $maintenanceStage -Action $maintenanceAction -Detail $waitDetail -ResolutionState $resolutionState -HdrState $state -FailureState $failureState
-            Save-StudioDisplayPipelineDecision -Reason $Reason -Stage $pipelineStage -Action "Defer" -Detail $decisionDetail -ResolutionState $resolutionState -HdrState $state
+            Save-StudioDisplayPipelineDecision -Reason $Reason -Stage $pipelineStage -Action "Defer" -Detail $waitDetail -ResolutionState $resolutionState -HdrState $state
             return $false
         }
 
@@ -2701,6 +2729,335 @@ function Invoke-StudioDisplayHdrActivation {
         -LogDetail "Gate: $gateText. HDR will stay pending until verification succeeds." `
         -Automatic:$Automatic `
         -AllowForegroundCriticalRepair:$allowForegroundCriticalRepair
+}
+
+function Start-StudioDisplayHotplugRestore {
+    param([string]$Event)
+
+    if ($Event -in @("Startup", "Resume")) { $script:pendingNativeHdrReconnectAt = $null }
+    $script:hotplugRestoreReason = switch ($Event) {
+        "Reconnect" { "automatic Thunderbolt hot-plug restore" }
+        "Resume" { "automatic display restore after power resume" }
+        "Topology" { "automatic Thunderbolt display topology restore" }
+        default { "tray startup display restore" }
+    }
+    $reason = $script:hotplugRestoreReason
+    $script:pendingHdrRepair = $true
+    $script:hotplugTopologyAttempts = 0
+    $script:nextHotplugTopologyAt = [DateTime]::MinValue
+
+    if ($Event -in @("Reconnect", "Resume")) {
+        $script:lastIntegratedRepairAt = [DateTime]::MinValue
+        $script:lastHdrActivationAt = [DateTime]::MinValue
+        $script:hdrActiveResolutionSettleUntil = [DateTime]::MinValue
+        Reset-StudioDisplayResolutionModeTableBlock -Reason $reason
+    }
+
+    if ($Event -eq "Reconnect") {
+        if (Save-StudioDisplayPhysicalReenumerationState -Event "Reconnected" -Reason "Studio Display USB removal and return confirmed by the display and device probes") {
+            Reset-StudioDisplayHdrGateBlock -Reason $reason
+        }
+    }
+
+    Save-StudioDisplayPipelineDecision -Reason $reason -Stage "HotplugTargetReady" -Action "ProbeAndDecide" -Detail "Two consecutive Windows display topology samples resolved the available Studio Display XDR target."
+    Start-StudioDisplayPassiveHotplugObserver -Reason $reason | Out-Null
+    Write-AppLog "Queued Studio Display restore. event=$Event topology=$($script:hotplugState.StableSignature)"
+}
+
+function Test-StudioDisplayTargetRefreshActive {
+    if ($script:targetRefreshProcess) {
+        $script:targetRefreshProcess.Refresh()
+        if (-not $script:targetRefreshProcess.HasExited) {
+            return $true
+        }
+        $script:targetRefreshProcess.Dispose()
+        $script:targetRefreshProcess = $null
+    }
+    return (Test-NamedMutexHeld -Name $targetRefreshMutexName)
+}
+
+function Update-StudioDisplayObservedHealthyState {
+    if ($script:integratedRepairInFlight -or $script:hotplugTopologyProcess -or
+        $script:hotplugExternalReadyAt -eq [DateTime]::MinValue -or
+        (Get-Date) -lt $script:nextHealthyStateCheckAt) { return }
+
+    # A direct/manual repair can finish outside the tray's repair monitor. Read
+    # only the active state files, leaving individual repair reports as history.
+    $script:nextHealthyStateCheckAt = (Get-Date).AddSeconds(45)
+    try {
+        $activeFiles = @($lastFailureStateFile, $hdrGateBlockStateFile, $resolutionModeTableBlockStateFile)
+        $maintenance = Read-StudioDisplayProgressJson -Path $automationMaintenanceStateFile
+        $pipeline = Read-StudioDisplayProgressJson -Path $pipelineDecisionFile
+        if ($maintenance.Stage -eq "CodeZeroAlreadyHealthy" -and $maintenance.Action -eq "Complete" -and
+            $pipeline.Stage -eq "CodeZeroAlreadyHealthy" -and $pipeline.Action -eq "Complete" -and
+            -not ($activeFiles | Where-Object { [IO.File]::Exists($_) })) { return }
+
+        if ((Test-StudioDisplayTargetRefreshActive) -or (Get-StudioDisplayAutoRepairTaskState) -eq "Running") { return }
+        $started = [DateTime]::UtcNow
+        $connection = Get-StudioDisplayScopedXdrConnection
+        if (-not $connection) { return }
+        $color = Get-StudioDisplayScopedXdrColor -Connection $connection
+        if ($color.HighDynamicRangeSupported -ne $true -or
+            $color.ActiveColorMode -ne "DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR") { return }
+        $resolution = Get-StudioDisplayResolutionRuntimeState -DeviceName $connection.StudioSourceName
+        if (-not ($resolution.Known -and $resolution.HasCurrent5K60OrHigher -and $resolution.Has5K60Enumerated)) { return }
+        if (-not (Test-BrightnessServicesRunning)) { return }
+        $brightness = Get-StudioDisplayBrightnessPercent
+        if ($brightness -isnot [int] -or $brightness -lt 0 -or $brightness -gt 100) { return }
+
+        $validated = Get-StudioDisplayScopedXdrConnection -ExpectedTargetKey $connection.StudioTargetKey -ExpectedMonitorDevicePath $connection.StudioMonitorDevicePath
+        if (-not $validated -or $validated.StudioSourceName -ne $connection.StudioSourceName) { return }
+        $color = Get-StudioDisplayScopedXdrColor -Connection $validated
+        if ($color.HighDynamicRangeSupported -ne $true -or $color.ActiveColorMode -ne "DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR" -or
+            (Test-StudioDisplayTargetRefreshActive) -or (Get-StudioDisplayAutoRepairTaskState) -eq "Running") { return }
+        $statePaths = $activeFiles + @($automationMaintenanceStateFile, $pipelineDecisionFile)
+        if ($statePaths | Where-Object { [IO.File]::GetLastWriteTimeUtc($_) -gt $started }) { return }
+
+        $reason = "verified current XDR state"
+        $detail = "XDR source=$($validated.StudioSourceName) target=$($validated.StudioTargetKey) monitor=$($validated.StudioMonitorDevicePath). Current 5120x2880@$($resolution.Current5KRefreshRate)Hz, 5K60 enumerated, native HDR supported and active; brightness HID=$brightness% and both workers running."
+        $hdr = [pscustomobject]@{ Known=$true; HdrSupported=$true; HdrUnsupported=$false; HdrActive=$true; WcgActive=$false }
+        Reset-StudioDisplayHdrGateBlock -Reason $reason
+        Reset-StudioDisplayResolutionModeTableBlock -Reason $reason
+        Clear-StudioDisplayLastFailureState -Reason $reason
+        $state = @{ Stage="CodeZeroAlreadyHealthy"; Action="Complete"; Detail=$detail; ResolutionState=$resolution; HdrState=$hdr }
+        Save-StudioDisplayAutomationMaintenanceState @state
+        Save-StudioDisplayPipelineDecision -Reason $reason @state
+    }
+    catch {
+        Write-AppLog "Could not reconcile current XDR health: $($_.Exception.Message)"
+    }
+}
+
+function Invoke-StudioDisplayHotplugWatch {
+    if (Test-StudioDisplayTargetRefreshActive) {
+        $script:targetRefreshObserved = $true
+        return
+    }
+    if ($script:targetRefreshObserved) {
+        $script:targetRefreshObserved = $false
+        $script:nextHealthyStateCheckAt = [DateTime]::MinValue
+        $script:hotplugState = New-StudioDisplayHotplugState -SkipStartup
+        $script:pendingHdrRepair = [bool]$script:integratedRepairInFlight
+        $script:hotplugExternalReadyAt = [DateTime]::MinValue
+        $script:lastHotplugWaitingStage = $null
+        if (-not $script:integratedRepairInFlight) { $script:pendingNativeHdrReconnectAt = $null }
+        Write-AppLog "XDR display recovery ended. The watcher will take a new topology baseline."
+    }
+
+    $connection = Get-StudioDisplayConnectionSnapshot
+    $now = Get-Date
+    $resumed = $script:pendingPowerResumeRepair
+    $script:pendingPowerResumeRepair = $false
+    Update-StudioDisplayHotplugState -State $script:hotplugState -Connection $connection -PowerResume:$resumed `
+        -SuppressTopologyChange:($script:integratedRepairInFlight -or $null -ne $script:hotplugTopologyProcess)
+
+    if (-not ($script:hotplugState.Ready -and $connection.ExternalOnly)) {
+        $script:hotplugExternalReadyAt = [DateTime]::MinValue
+    }
+    elseif ($script:hotplugExternalReadyAt -eq [DateTime]::MinValue) {
+        $script:hotplugExternalReadyAt = $now
+    }
+
+    if ($script:hotplugTopologyProcess -and $script:hotplugTopologyProcess.HasExited) {
+        $exitCode = $script:hotplugTopologyProcess.ExitCode
+        $script:hotplugTopologyProcess.Dispose()
+        $script:hotplugTopologyProcess = $null
+        Write-AppLog "Silent Studio Display topology attempt completed. exitCode=$exitCode"
+    }
+
+    $waitingStage = if (-not $connection.Known) {
+        "DisplayTopologyUnavailable"
+    }
+    elseif ($script:hotplugState.UsbOnly) {
+        "UsbPresentAwaitingDisplayTarget"
+    }
+    elseif ($script:hotplugState.Ready -and -not $connection.ExternalOnly -and -not $connection.CanSwitch) {
+        "ExternalTargetAmbiguous"
+    }
+    elseif ($script:hotplugState.Ready -and -not $connection.ExternalOnly -and
+        -not $script:hotplugTopologyProcess -and $script:hotplugTopologyAttempts -ge 4 -and -not $script:hotplugState.PendingReason) {
+        "ExternalOnlySwitchExhausted"
+    }
+    if ($waitingStage -ne $script:lastHotplugWaitingStage) {
+        $script:lastHotplugWaitingStage = $waitingStage
+        if ($waitingStage) {
+            Write-AppLog "Studio Display hot-plug waiting. stage=$waitingStage ccdStatus=$($connection.CcdStatus) usbStatus=$($connection.UsbStatus) topology=$($connection.Signature)"
+            $detail = switch ($waitingStage) {
+                "UsbPresentAwaitingDisplayTarget" { "Apple USB devices are present. Waiting for Windows to enumerate the DisplayPort video target." }
+                "ExternalTargetAmbiguous" { "Windows exposes multiple or ambiguous external targets. Waiting for an unambiguous Studio Display XDR path." }
+                "ExternalOnlySwitchExhausted" { "Four validated topology attempts did not activate the Studio Display XDR as the only display. Waiting for a new connection or topology event." }
+                default { "The Windows display topology could not be read. Waiting for a fresh sample." }
+            }
+            Save-StudioDisplayPipelineDecision -Reason "Thunderbolt hot-plug observation" -Stage $waitingStage -Action "Wait" -Detail $detail
+        }
+    }
+
+    if (-not $script:hotplugState.Ready -or $script:hotplugTopologyProcess -or
+        $now -lt $script:nextHotplugEvaluationAt -or
+        -not ($script:hotplugState.PendingReason -or $script:pendingHdrRepair)) {
+        return
+    }
+    if (-not ($connection.ExternalOnly -or $connection.CanSwitch)) {
+        return
+    }
+
+    $script:nextHotplugEvaluationAt = $now.AddSeconds(6)
+    if ($script:hotplugState.PendingReason -or -not $connection.ExternalOnly) {
+        $taskRunning = (Get-StudioDisplayAutoRepairTaskState) -eq "Running"
+        if ($taskRunning -and -not $script:integratedRepairInFlight) {
+            Set-StudioDisplayIntegratedRepairActive -StartedAt $now -Attached
+        }
+        if ($taskRunning -or (Test-StudioDisplayIntegratedRepairProcessRunning)) {
+            if ($connection.ExternalOnly -and $script:integratedRepairInFlight) {
+                Update-StudioDisplayIntegratedRepairMonitor -Reason $script:hotplugRestoreReason | Out-Null
+            }
+            return
+        }
+
+        if ($script:hotplugState.PendingReason) {
+            Start-StudioDisplayHotplugRestore -Event $script:hotplugState.PendingReason
+            $script:hotplugState.PendingReason = $null
+        }
+    }
+
+    if ($connection.ExternalOnly) {
+        Invoke-StudioDisplayHdrActivation -Reason $script:hotplugRestoreReason -Automatic | Out-Null
+        return
+    }
+
+    if ($now -lt $script:nextHotplugTopologyAt -or $script:hotplugTopologyAttempts -ge 4) {
+        return
+    }
+    $script:hotplugTopologyAttempts++
+    $script:nextHotplugTopologyAt = $now.AddSeconds(@(6, 12, 24, 24)[$script:hotplugTopologyAttempts - 1])
+    try {
+        $script:hotplugTopologyProcess = Start-Process -FilePath $powershellExe -WorkingDirectory $installRoot -WindowStyle Hidden -PassThru -ErrorAction Stop -ArgumentList @(
+            "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File",
+            "`"$externalModeRepairScript`"", "-Topology", "External", "-TopologyOnly"
+        )
+        Write-AppLog "Started silent Studio Display external-only switch. attempt=$script:hotplugTopologyAttempts topology=$($connection.Signature)"
+        Save-StudioDisplayPipelineDecision -Reason $script:hotplugRestoreReason -Stage "ExternalOnlySwitchStarted" -Action "Wait" -Detail "The controller is applying and verifying the identified Studio Display XDR path."
+    }
+    catch {
+        Write-AppLog "Could not start silent Studio Display external-only switch. attempt=$script:hotplugTopologyAttempts error=$($_.Exception.Message)"
+    }
+}
+
+function Start-StudioDisplayTargetRefresh {
+    if ((Test-StudioDisplayTargetRefreshActive) -or $script:hotplugTopologyProcess -or
+        (Test-StudioDisplayDeepRepairActive) -or (Test-StudioDisplayIntegratedRepairProcessRunning)) {
+        throw "已有显示修复在运行，请等本轮结束。"
+    }
+    if (-not (Test-Path -LiteralPath $targetRefreshScript)) {
+        throw "无法找到 XDR 显示目标刷新工具。"
+    }
+
+    $launch = @{
+        FilePath = $powershellExe
+        WorkingDirectory = $installRoot
+        WindowStyle = "Hidden"
+        PassThru = $true
+        ArgumentList = @("-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", "`"$targetRefreshScript`"", "-Apply")
+    }
+    if (-not (Test-IsAdministrator)) {
+        $launch.Verb = "RunAs"
+    }
+    $script:targetRefreshProcess = Start-Process @launch
+    $script:targetRefreshObserved = $true
+}
+
+function Show-StudioDisplayRepairDetails {
+    if ($script:repairDetailsProcess) {
+        $script:repairDetailsProcess.Refresh()
+        if (-not $script:repairDetailsProcess.HasExited) {
+            $window = $script:repairDetailsProcess.MainWindowHandle
+            if ($window -ne [IntPtr]::Zero) {
+                [void][StudioDisplayUser32]::ShowWindowAsync($window, 9)
+                [void][StudioDisplayUser32]::SetForegroundWindow($window)
+            }
+            return
+        }
+        $script:repairDetailsProcess.Dispose()
+        $script:repairDetailsProcess = $null
+    }
+
+    $script:repairDetailsProcess = Start-Process -FilePath $powershellExe -WorkingDirectory $installRoot -WindowStyle Hidden -PassThru -ArgumentList @(
+        "-Sta", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", "`"$repairProgressScript`"", "-MonitorOnly"
+    )
+}
+
+function Show-StudioDisplayHdrSdrBrightness {
+    try {
+        $brightness = Get-StudioDisplayHdrSdrBrightness
+    }
+    catch {
+        Write-AppLog "Could not read HDR SDR content brightness: $($_.Exception.Message)"
+        [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, "SDR 内容亮度", 'OK', 'Warning') | Out-Null
+        return
+    }
+
+    if ($null -eq $brightness) {
+        [System.Windows.Forms.MessageBox]::Show(
+            "请先在 Windows 中为 Studio Display XDR 开启 HDR。",
+            "SDR 内容亮度", 'OK', 'Information'
+        ) | Out-Null
+        return
+    }
+
+    $dialog = New-Object System.Windows.Forms.Form
+    $dialog.Text = "SDR 内容亮度（HDR）"
+    $dialog.AutoScaleMode = 'Dpi'
+    $dialog.ClientSize = New-Object System.Drawing.Size(318, 108)
+    $dialog.FormBorderStyle = 'FixedDialog'
+    $dialog.StartPosition = 'CenterScreen'
+    $dialog.ShowInTaskbar = $false
+    $dialog.TopMost = $true
+    $dialog.MinimizeBox = $false
+    $dialog.MaximizeBox = $false
+
+    $valueLabel = New-Object System.Windows.Forms.Label
+    $valueLabel.Name = 'SdrBrightnessValue'
+    $valueLabel.Location = New-Object System.Drawing.Point(16, 12)
+    $valueLabel.AutoSize = $true
+    $valueLabel.Text = "Studio Display XDR  ·  $($brightness.Percent)%"
+    $dialog.Controls.Add($valueLabel)
+
+    $slider = New-Object System.Windows.Forms.TrackBar
+    $slider.AccessibleName = "SDR 内容亮度"
+    $slider.Location = New-Object System.Drawing.Point(12, 44)
+    $slider.Width = 294
+    $slider.Minimum = 0
+    $slider.Maximum = 100
+    $slider.TickFrequency = 10
+    $slider.SmallChange = 1
+    $slider.LargeChange = 10
+    $slider.Value = [int]$brightness.Percent
+    $dialog.Controls.Add($slider)
+
+    # Apply input only; opening the dialog should not write the current value back.
+    $slider.add_Scroll({
+        param($control, $eventArgs)
+        $form = $control.FindForm()
+        try {
+            Set-StudioDisplayHdrSdrBrightness -Percent $control.Value
+            $form.Controls['SdrBrightnessValue'].Text = "Studio Display XDR  ·  $($control.Value)%"
+        }
+        catch {
+            $form.Tag = $_.Exception.Message
+            $form.Close()
+        }
+    })
+
+    try {
+        [void]$dialog.ShowDialog()
+        if ($dialog.Tag) {
+            Write-AppLog "Could not adjust HDR SDR content brightness: $($dialog.Tag)"
+            [System.Windows.Forms.MessageBox]::Show([string]$dialog.Tag, "SDR 内容亮度", 'OK', 'Warning') | Out-Null
+        }
+    }
+    finally {
+        $dialog.Dispose()
+    }
 }
 
 function Show-StudioDisplayHdrBrightnessContext {
@@ -2847,9 +3204,19 @@ $powerModeHandler = $null
 $runningIcon = $null
 $stoppedIcon = $null
 $degradedIcon = $null
-$lastStudioDisplayConnected = $false
-$lastDisplayRepairAt = [DateTime]::MinValue
-$lastDisplayTopologySignature = ""
+$repairDetailsProcess = $null
+$targetRefreshProcess = $null
+$targetRefreshObserved = $false
+$hotplugState = New-StudioDisplayHotplugState -SkipStartup:$ReloadWithoutDisplayRepair
+$hotplugRestoreReason = "automatic Thunderbolt hot-plug restore"
+$hotplugTopologyProcess = $null
+$hotplugTopologyAttempts = 0
+$nextHotplugTopologyAt = [DateTime]::MinValue
+$nextHotplugEvaluationAt = [DateTime]::MinValue
+$hotplugExternalReadyAt = [DateTime]::MinValue
+$lastHotplugWaitingStage = $null
+$nextTrayServiceCheckAt = [DateTime]::MinValue
+$nextHealthyStateCheckAt = [DateTime]::MinValue
 $pendingPowerResumeRepair = $false
 $pendingHdrRepair = $false
 $lastHdrActivationAt = [DateTime]::MinValue
@@ -2869,8 +3236,6 @@ $resolutionModeTableBlockedCount = 0
 $lastResolutionModeTableBlockedLogAt = [DateTime]::MinValue
 $hdrActiveResolutionSettleUntil = [DateTime]::MinValue
 $lastAutoRepairTaskRegistrationPromptAt = [DateTime]::MinValue
-$lastStudioDisplayPnpCheckAt = [DateTime]::MinValue
-$lastStudioDisplayPnpCheckResult = $false
 $lastHdrScreenshotGuardStartAttemptAt = [DateTime]::MinValue
 $lastBrightnessServiceRecoveryAttemptAt = [DateTime]::MinValue
 
@@ -2898,20 +3263,23 @@ try {
 
         if ($eventArgs.Mode -eq [Microsoft.Win32.PowerModes]::Resume) {
             $script:pendingPowerResumeRepair = $true
-            $script:pendingHdrRepair = $true
-            $script:lastStudioDisplayPnpCheckAt = [DateTime]::MinValue
-            $script:lastDisplayRepairAt = [DateTime]::MinValue
-            $script:hdrActiveResolutionSettleUntil = [DateTime]::MinValue
-            Reset-StudioDisplayResolutionModeTableBlock -Reason "power resume"
-            Write-AppLog "Power resume detected; scheduling the unified Studio Display XDR topology/5K/HDR/brightness pipeline."
+            Write-AppLog "Power resume detected; waiting for the Studio Display XDR video path to settle."
         }
     }
     [Microsoft.Win32.SystemEvents]::add_PowerModeChanged($powerModeHandler)
 
     $menu = New-Object System.Windows.Forms.ContextMenuStrip
     $statusItem = New-Object System.Windows.Forms.ToolStripMenuItem
-    $statusItem.Enabled = $false
-    $statusItem.Text = "状态：正在检查"
+    $progressAvailable = (Test-Path -LiteralPath $repairProgressScript) -and [bool](Get-Command Get-StudioDisplayRepairProgress -ErrorAction SilentlyContinue)
+    $statusItem.Enabled = $progressAvailable
+    $statusItem.Text = "修复进度与详情"
+    $repairProgressBar = New-Object System.Windows.Forms.ToolStripProgressBar
+    $repairProgressBar.AutoSize = $false
+    $repairProgressBar.Size = New-Object System.Drawing.Size(238, 8)
+    $repairProgressBar.Margin = New-Object System.Windows.Forms.Padding(32, 1, 10, 7)
+    $repairProgressBar.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous
+    $repairProgressBar.Available = $false
+    $repairProgressBar.AccessibleName = "显示修复进度"
 
     $brightnessMenu = New-Object System.Windows.Forms.ToolStripMenuItem "亮度控制"
     $hdrMenu = New-Object System.Windows.Forms.ToolStripMenuItem "HDR/亮度"
@@ -2920,12 +3288,18 @@ try {
     $startItem = New-Object System.Windows.Forms.ToolStripMenuItem "启动亮度控制"
     $restartItem = New-Object System.Windows.Forms.ToolStripMenuItem "重启亮度控制"
     $stopItem = New-Object System.Windows.Forms.ToolStripMenuItem "停止亮度控制"
-    $integratedRepairItem = New-Object System.Windows.Forms.ToolStripMenuItem "重建 Boot Camp-style 5K60 HDR 管线"
+    $integratedRepairItem = New-Object System.Windows.Forms.ToolStripMenuItem "恢复 XDR 原生 HDR 与 5K60"
+    $targetRefreshItem = New-Object System.Windows.Forms.ToolStripMenuItem "仅刷新 XDR 显示目标"
+    $targetRefreshAvailable = Test-Path -LiteralPath $targetRefreshScript
+    $targetRefreshItem.AccessibleDescription = "重新枚举当前 XDR 监视器，检查 5K60 和 HDR。"
     $registerAutoRepairTaskItem = New-Object System.Windows.Forms.ToolStripMenuItem "自动修复权限：注册/修复"
+    $hdrSdrBrightnessItem = New-Object System.Windows.Forms.ToolStripMenuItem "调整 SDR 内容亮度（HDR）"
     $hdrBrightnessContextItem = New-Object System.Windows.Forms.ToolStripMenuItem "查看 HDR/亮度语境"
     $hdrScreenshotGuardRestartItem = New-Object System.Windows.Forms.ToolStripMenuItem "截图防过曝：重启"
     $hdrScreenshotGuardStopItem = New-Object System.Windows.Forms.ToolStripMenuItem "截图防过曝：停止"
-    $openHdrSettingsItem = New-Object System.Windows.Forms.ToolStripMenuItem "打开 Windows HDR 设置"
+    $openHdrSettingsItem = New-Object System.Windows.Forms.ToolStripMenuItem "打开 Windows 显示设置"
+    $openHdrSettingsItem.ToolTipText = "在「屏幕」中选中外屏，打开 HDR，再从显示器列表选择「StudioDisplay」。"
+    $openHdrSettingsItem.AccessibleDescription = $openHdrSettingsItem.ToolTipText
     $hotplugAutomationTestItem = New-Object System.Windows.Forms.ToolStripMenuItem "验证热插拔自动化"
     $brightnessInputTraceItem = New-Object System.Windows.Forms.ToolStripMenuItem "监听亮度按键"
     $openLogItem = New-Object System.Windows.Forms.ToolStripMenuItem "打开日志"
@@ -2936,11 +3310,13 @@ try {
     [void]$brightnessMenu.DropDownItems.Add($restartItem)
     [void]$brightnessMenu.DropDownItems.Add($stopItem)
 
+    [void]$hdrMenu.DropDownItems.Add($hdrSdrBrightnessItem)
     [void]$hdrMenu.DropDownItems.Add($hdrBrightnessContextItem)
     [void]$hdrMenu.DropDownItems.Add($hdrScreenshotGuardRestartItem)
     [void]$hdrMenu.DropDownItems.Add($hdrScreenshotGuardStopItem)
     [void]$hdrMenu.DropDownItems.Add($openHdrSettingsItem)
 
+    [void]$advancedMenu.DropDownItems.Add($targetRefreshItem)
     [void]$advancedMenu.DropDownItems.Add($registerAutoRepairTaskItem)
     [void]$advancedMenu.DropDownItems.Add($hotplugAutomationTestItem)
     [void]$advancedMenu.DropDownItems.Add($brightnessInputTraceItem)
@@ -2949,6 +3325,7 @@ try {
     [void]$advancedMenu.DropDownItems.Add($openFolderItem)
 
     [void]$menu.Items.Add($statusItem)
+    [void]$menu.Items.Add($repairProgressBar)
     [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
     [void]$menu.Items.Add($integratedRepairItem)
     [void]$menu.Items.Add($brightnessMenu)
@@ -2968,14 +3345,17 @@ try {
         $fastFallbackActive = [bool]($fastFallbackState -and $fastFallbackState.Status -match '^(Requested|Running|Completed)$')
 
         if ($fastFallbackActive) {
-            $integratedRepairItem.Text = "从 fallback 重建 Boot Camp-style 5K60 HDR 管线"
+            $integratedRepairItem.Text = "从兼容模式恢复 XDR 原生 HDR 与 5K60"
         }
         else {
-            $integratedRepairItem.Text = "重建 Boot Camp-style 5K60 HDR 管线"
+            $integratedRepairItem.Text = "恢复 XDR 原生 HDR 与 5K60"
         }
 
         $hdrScreenshotGuardRestartItem.Text = if ($screenshotGuardRunning) { "截图防过曝：重启" } else { "截图防过曝：启动" }
         $hdrScreenshotGuardStopItem.Enabled = $screenshotGuardRunning
+        $targetRefreshActive = $script:targetRefreshObserved
+        $targetRefreshItem.Enabled = $targetRefreshAvailable -and -not ($targetRefreshActive -or $script:integratedRepairInFlight)
+        $integratedRepairItem.Enabled = -not ($targetRefreshActive -or $script:integratedRepairInFlight)
 
         if ($script:integratedRepairInFlight) {
             $statusItem.Text = "状态：自动修复中（5K/HDR/亮度）"
@@ -2984,6 +3364,18 @@ try {
             $stopItem.Enabled = $brightnessRunning
             $notifyIcon.Icon = $degradedIcon
             $notifyIcon.Text = "${appName}: Auto repair"
+        }
+        elseif ($script:lastHotplugWaitingStage -in @("UsbPresentAwaitingDisplayTarget", "ExternalTargetAmbiguous", "ExternalOnlySwitchExhausted")) {
+            $statusItem.Text = switch ($script:lastHotplugWaitingStage) {
+                "UsbPresentAwaitingDisplayTarget" { "状态：已识别 USB 设备，等待 Windows 识别外屏视频" }
+                "ExternalTargetAmbiguous" { "状态：等待 Windows 确认可唯一切换的 XDR 外屏" }
+                "ExternalOnlySwitchExhausted" { "状态：仅外屏切换重试已结束，等待重新连接" }
+            }
+            $startItem.Enabled = -not $mirrorRunning
+            $restartItem.Enabled = $brightnessRunning
+            $stopItem.Enabled = $brightnessRunning
+            $notifyIcon.Icon = $degradedIcon
+            $notifyIcon.Text = "${appName}: Display reconnect"
         }
         elseif ($script:hdrGateBlockedUntil -and (Get-Date) -lt $script:hdrGateBlockedUntil) {
             $statusItem.Text = "状态：5K60 稳定；HDR gate 退避中"
@@ -3024,7 +3416,46 @@ try {
             $notifyIcon.Icon = $stoppedIcon
             $notifyIcon.Text = $statusTooltipStopped
         }
+
+        if ($progressAvailable) {
+            $repairStatus = Get-StudioDisplayRepairProgress -InstallRoot $installRoot -RunningHint:($script:integratedRepairInFlight -or $null -ne $script:hotplugTopologyProcess)
+            $repairProgressBar.Available = $repairStatus.Status -ne "Idle"
+            if ($repairProgressBar.Available) {
+                $percent = [Math]::Min(100, [Math]::Max(0, [int]$repairStatus.Percent))
+                $repairProgressBar.Value = $percent
+                $statusItem.Text = "修复 ${percent}% · $($repairStatus.Stage)"
+                $statusItem.AccessibleDescription = $repairStatus.Description
+            }
+            else {
+                $statusItem.Text = "修复进度与详情 · $($statusItem.Text -replace '^状态：', '')"
+                $statusItem.AccessibleDescription = "打开修复状态与进度详情。"
+            }
+        }
     }
+
+    $openRepairDetails = {
+        try {
+            $menu.Close()
+            Show-StudioDisplayRepairDetails
+        }
+        catch {
+            Write-AppLog "Could not open display repair progress details: $($_.Exception.Message)"
+        }
+    }
+    $statusItem.add_Click($openRepairDetails)
+    $repairProgressBar.ProgressBar.add_Click($openRepairDetails)
+    $menu.add_Opening({ & $updateUi })
+    $targetRefreshItem.add_Click({
+        try {
+            Start-StudioDisplayTargetRefresh
+            Show-StudioDisplayRepairDetails
+            & $updateUi
+        }
+        catch {
+            Write-AppLog "Could not open monitor-only XDR refresh: $($_.Exception.Message)"
+            [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, "仅刷新 XDR 显示目标", 'OK', 'Information') | Out-Null
+        }
+    })
 
     $startItem.add_Click({
         if (Start-BrightnessServices) {
@@ -3064,6 +3495,11 @@ try {
     })
 
     $integratedRepairItem.add_Click({
+        if ((Test-StudioDisplayTargetRefreshActive) -or (Test-StudioDisplayDeepRepairActive) -or
+                (Test-StudioDisplayIntegratedRepairProcessRunning)) {
+            Show-StudioDisplayRepairDetails
+            return
+        }
         $preflight = Get-StudioDisplayOneClickRepairPreflight
         $fastFallbackState = Get-StudioDisplayFastFallbackState
         $fastFallbackActive = [bool]($fastFallbackState -and $fastFallbackState.Status -match '^(Requested|Running|Completed)$')
@@ -3113,7 +3549,7 @@ try {
 
         $issuesText = (($preflight.Issues | ForEach-Object { "- $_" }) -join "`r`n")
         $fallbackText = if ($fastFallbackActive) {
-            "`r`n`r`n当前检测到你之前选择过快速 fallback。继续后会主动放弃 fallback 状态，重新走完整 Boot Camp-style 5K60 HDR 身份/模式表/HDR/亮度管线。"
+            "`r`n`r`n当前使用快速兼容模式。继续后将尝试恢复 XDR 原生显示模式。"
         }
         else {
             ""
@@ -3124,14 +3560,19 @@ try {
         else {
             "`r`n`r`n当前托盘已经是管理员或只需要用户态修复，不需要额外 UAC。"
         }
+        $recoverNativeHdr = -not $preflight.HdrState.HdrActive
+        $repairDetail = if ($recoverNativeHdr) {
+            "控件会复核当前 XDR。若 Windows 未报告 HDR 支持，将切换显示模式、刷新图形驱动并重新连接 XDR 的 USB4 链路，最多两轮。屏幕和显示器外设可能短暂断开。"
+        }
+        else { "控件将检查显示模式和亮度接口，恢复未通过检查的项目。" }
         $result = [System.Windows.Forms.MessageBox]::Show(
-            "当前还不满足一键修复条件：`r`n$issuesText$fallbackText`r`n`r`n修复器会保留已满足的项目，尽量跳过不需要的拓扑/5K/HDR/亮度步骤。活动显示为 MS_0001 时会统一走 Boot Camp-style monitor identity；Generic/Digital Flat Panel fallback 只保留诊断，不作为 HDR 修复路线。屏幕只有在确实需要显示链路修复时才可能短暂黑屏/闪烁。$permissionText`r`n`r`n是否继续？",
+            "$issuesText$fallbackText`r`n`r`n$repairDetail$permissionText`r`n`r`n是否继续？",
             "$appName 一键修复",
             [System.Windows.Forms.MessageBoxButtons]::YesNo,
             [System.Windows.Forms.MessageBoxIcon]::Warning
         )
         if ($result -eq [System.Windows.Forms.DialogResult]::Yes) {
-            Invoke-StudioDisplayIntegratedRepair -Reason "tray menu integrated repair" | Out-Null
+            Invoke-StudioDisplayIntegratedRepair -Reason "tray menu integrated repair" -RecoverXdrNativeHdr:$recoverNativeHdr | Out-Null
         }
     })
 
@@ -3173,6 +3614,10 @@ try {
                 [System.Windows.Forms.MessageBoxIcon]::Warning
             ) | Out-Null
         }
+    })
+
+    $hdrSdrBrightnessItem.add_Click({
+        Show-StudioDisplayHdrSdrBrightness
     })
 
     $hdrBrightnessContextItem.add_Click({
@@ -3271,143 +3716,39 @@ try {
     })
 
     $timer = New-Object System.Windows.Forms.Timer
-    $timer.Interval = 3000
+    $timer.Interval = 1000
     $timer.add_Tick({
-        Ensure-HdrScreenshotGuard | Out-Null
+        try {
+            Invoke-StudioDisplayHotplugWatch
+        }
+        catch {
+            Write-AppLog "Hot-plug observation failed: $($_.Exception.Message)"
+        }
 
-        $studioDisplayConnected = Test-StudioDisplayConnected
-        $currentDisplayTopologySignature = Get-DisplayTopologySignature
-        $repairDueToReconnect = $studioDisplayConnected -and -not $script:lastStudioDisplayConnected
-        $repairDueToStartup = $studioDisplayConnected -and $script:lastDisplayRepairAt -eq [DateTime]::MinValue
-        $repairDueToPowerResume = $studioDisplayConnected -and $script:pendingPowerResumeRepair
-        $repairDueToTopologyChange = (
-            $studioDisplayConnected -and
-            $script:lastStudioDisplayConnected -and
-            $script:lastDisplayTopologySignature -and
-            $currentDisplayTopologySignature -ne $script:lastDisplayTopologySignature
-        )
-        $topologyRepairCooldownElapsed = ((Get-Date) - $script:lastDisplayRepairAt).TotalSeconds -ge 8
-
-        $shouldRepairNow = (
-            $repairDueToReconnect -or
-            $repairDueToStartup -or
-            $repairDueToPowerResume -or
-            ($repairDueToTopologyChange -and $topologyRepairCooldownElapsed)
-        )
-
-        if ($shouldRepairNow) {
-            $script:pendingHdrRepair = $true
-            $repairReason = if ($repairDueToPowerResume) {
-                "power resume or sleep-time hot-plug detection"
-            } elseif ($repairDueToTopologyChange) {
-                "display topology changed while Studio Display is connected"
-            } else {
-                "Studio Display connect/startup detection"
+        $now = Get-Date
+        if ($now -ge $script:nextTrayServiceCheckAt) {
+            $script:nextTrayServiceCheckAt = $now.AddSeconds(3)
+            Ensure-HdrScreenshotGuard | Out-Null
+            if ($script:hotplugState.Ready) {
+                Restore-BrightnessServicesWhenSafe -Reason "automatic Thunderbolt hot-plug/resume restore" | Out-Null
+                Update-StudioDisplayObservedHealthyState
             }
-
-            Save-StudioDisplayPipelineDecision -Reason $repairReason -Stage "HotplugEventDetected" -Action "ProbeAndDecide" -Detail "A reconnect/startup/resume/topology event was detected; the controller will probe current 5K/HDR/brightness gates before deciding whether to rebuild."
-            Start-StudioDisplayPassiveHotplugObserver -Reason $repairReason | Out-Null
-
-            $autoRepairTaskState = Get-StudioDisplayAutoRepairTaskState
-            if ($script:integratedRepairInFlight -or $autoRepairTaskState -eq "Running") {
-                $now = Get-Date
-                Set-StudioDisplayIntegratedRepairActive -StartedAt $now -Attached
-                Save-StudioDisplayPipelineDecision -Reason $repairReason -Stage "ExistingRepairRunning" -Action "AttachAndWait" -Detail "An elevated integrated repair is already running, so this event is coalesced instead of launching a second topology/HDR transaction."
-                if (($now - $script:lastIntegratedRepairWaitLogAt).TotalSeconds -ge $integratedRepairWaitLogCooldownSeconds) {
-                    $script:lastIntegratedRepairWaitLogAt = $now
-                    Write-AppLog "Coalesced $repairReason into the already-running integrated display pipeline restore. Skipping extra topology repair/task start so the current HDR/5K transaction can finish cleanly. taskState=$autoRepairTaskState."
-                }
-            }
-            else {
-                if ($repairDueToReconnect -or $repairDueToPowerResume) {
-                    $script:integratedRepairInFlight = $false
-                    $script:lastIntegratedRepairAt = [DateTime]::MinValue
-                    $script:lastHdrActivationAt = [DateTime]::MinValue
-                    $script:integratedRepairUnavailableUntil = [DateTime]::MinValue
-                    $script:lastAutoRepairTaskRegistrationPromptAt = [DateTime]::MinValue
-                    $script:hdrActiveResolutionSettleUntil = [DateTime]::MinValue
-                    Reset-StudioDisplayResolutionModeTableBlock -Reason $repairReason
-                    Reset-StudioDisplayHdrGateBlock -Reason $repairReason
-                    $physicalEvent = if ($repairDueToPowerResume) { "PowerResume" } else { "Reconnected" }
-                    Save-StudioDisplayPhysicalReenumerationState -Event $physicalEvent -Reason "$repairReason physical re-enumeration observed"
-                    Clear-StudioDisplayLastFailureState -Reason "$repairReason physical re-enumeration observed"
-                }
-                elseif ($repairDueToTopologyChange) {
-                    $script:lastHdrActivationAt = [DateTime]::MinValue
-                    if ($script:hdrGateRequiresPhysicalReenumeration) {
-                        Write-AppLog "Display topology changed while the HDR physical re-enumeration gate is active. Keeping the gate because SetDisplayConfig/topology churn is not proof of a fresh Thunderbolt/USB physical reconnect."
-                        Save-StudioDisplayAutomationMaintenanceState -Stage "TopologyChangedButHdrGateHeld" -Action "KeepPhysicalGate" -Detail "Topology changed, but the previous HDR failure still requires physical Thunderbolt/USB re-enumeration." -ResolutionState (Get-StudioDisplayResolutionRuntimeState) -HdrState (Get-StudioDisplayHdrRuntimeState) -FailureState (Get-StudioDisplayLastFailureState)
-                    }
-                    else {
-                        Reset-StudioDisplayHdrGateBlock -Reason $repairReason
-                    }
-                }
-
-                $script:lastDisplayRepairAt = Get-Date
-                $script:pendingPowerResumeRepair = $false
-                Write-AppLog "Queued unified display pipeline restore for $repairReason. Topology, 5K ladder, HDR, and brightness will be validated in one transaction instead of running a separate external-only repair first."
-            }
+            & $updateUi
         }
-
-        if ($repairDueToReconnect -or $repairDueToStartup) {
-            $script:pendingHdrRepair = $true
-        }
-
-        if ($studioDisplayConnected -and $script:pendingHdrRepair) {
-            Invoke-StudioDisplayHdrActivation -Reason "automatic Thunderbolt hot-plug/resume restore" -Automatic | Out-Null
-        }
-
-        if ($studioDisplayConnected) {
-            Restore-BrightnessServicesWhenSafe -Reason "automatic Thunderbolt hot-plug/resume restore" | Out-Null
-        }
-
-        if (-not $studioDisplayConnected) {
-            $wasConnectedBeforeTick = [bool]$script:lastStudioDisplayConnected
-            $script:pendingHdrRepair = $false
-            Set-StudioDisplayIntegratedRepairIdle
-            $script:lastIntegratedRepairStartedAt = [DateTime]::MinValue
-            $script:hdrActiveResolutionSettleUntil = [DateTime]::MinValue
-            Reset-StudioDisplayResolutionModeTableBlock -Reason "Studio Display disconnected"
-            Reset-StudioDisplayHdrGateBlock -Reason "Studio Display disconnected"
-            if ($wasConnectedBeforeTick) {
-                Save-StudioDisplayPhysicalReenumerationState -Event "Disconnected" -Reason "Studio Display disconnected"
-            }
-            Clear-StudioDisplayLastFailureState -Reason "Studio Display disconnected"
-        }
-
-        $script:lastStudioDisplayConnected = $studioDisplayConnected
-        $script:lastDisplayTopologySignature = $currentDisplayTopologySignature
-        & $updateUi
     })
 
     Start-HdrScreenshotGuard | Out-Null
 
-    $startupStudioDisplayConnected = Test-StudioDisplayConnected
-    if (-not $startupStudioDisplayConnected) {
-        Start-BrightnessServices | Out-Null
+    $startupConnection = Get-StudioDisplayConnectionSnapshot
+    Update-StudioDisplayHotplugState -State $script:hotplugState -Connection $startupConnection
+    if ($ReloadWithoutDisplayRepair) {
+        Write-AppLog "Tray reloaded with current display topology; waiting for a new hot-plug or resume event. topology=$($startupConnection.Signature)"
     }
-
-    if ($startupStudioDisplayConnected) {
-        $script:lastDisplayRepairAt = Get-Date
-        $script:pendingHdrRepair = $true
-        if ($staleFailureClearedAfterBoot -or $staleMaintenanceClearedAfterBoot) {
-            Save-StudioDisplayAutomationMaintenanceState -Stage "PostRebootRecoveryProbe" -Action "ProbeAndRecover" -Detail "Windows restarted after a previous Studio Display Apple USB 3010 gate; stale maintenance/failure gates were cleared and the controller is probing 5K/HDR/brightness again."
-        }
-        Save-StudioDisplayPipelineDecision -Reason "tray startup HDR restore" -Stage "StartupProbe" -Action "ProbeAndDecide" -Detail "The tray started while Studio Display evidence is present; probing current gates before deciding whether to rebuild."
-        Start-StudioDisplayPassiveHotplugObserver -Reason "tray startup HDR restore" | Out-Null
-        $startupRepairReady = Invoke-StudioDisplayHdrActivation -Reason "tray startup HDR restore" -Automatic
-        if ($startupRepairReady -and -not (Test-StudioDisplayDeepRepairActive)) {
-            Start-BrightnessServices | Out-Null
-        }
-        elseif ($script:hdrGateRequiresPhysicalReenumeration -and -not (Test-StudioDisplayDeepRepairActive)) {
-            Start-BrightnessServices | Out-Null
-            Write-AppLog "Startup brightness services started while HDR waits for physical Thunderbolt/USB re-enumeration. Stable 5K and brightness stay usable during the HDR gate hold."
-        }
-        else {
-            Write-AppLog "Startup brightness service start deferred because Studio Display is connected and the 5K/HDR pipeline is still pending. The integrated repair will restore brightness after HDR/5K gates finish."
-        }
-        $script:lastStudioDisplayConnected = $true
-        $script:lastDisplayTopologySignature = Get-DisplayTopologySignature
+    elseif ($staleFailureClearedAfterBoot -or $staleMaintenanceClearedAfterBoot) {
+        Save-StudioDisplayAutomationMaintenanceState -Stage "PostRebootRecoveryProbe" -Action "ProbeAndRecover" -Detail "Windows restarted after a previous Studio Display Apple USB 3010 gate. The controller will probe 5K/HDR/brightness after the display path settles."
+    }
+    if ($ReloadWithoutDisplayRepair -or -not $startupConnection.StudioAvailable) {
+        Start-BrightnessServices | Out-Null
     }
 
     & $updateUi

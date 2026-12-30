@@ -25,7 +25,10 @@ param(
     [switch]$AllowDisplaySwitchFallback,
     [switch]$RequireExternalOnly,
     [switch]$PreserveActiveHdr,
+    [switch]$TopologyOnly,
+    [ValidateRange(2, 60)]
     [int]$ExternalOnlyVerifyRetries = 6,
+    [ValidateRange(100, 3000)]
     [int]$ExternalOnlyVerifyDelayMs = 500
 )
 
@@ -34,6 +37,13 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms
 
 $advancedColorProbeScript = Join-Path $PSScriptRoot "Get-StudioDisplayAdvancedColorState.ps1"
+$connectionProbeScript = Join-Path $PSScriptRoot "StudioDisplayHid.ps1"
+$script:studioTargetForModeRepair = $null
+$script:requireVerifiedStudio = $false
+
+if ($Topology -eq "External") {
+    . $connectionProbeScript
+}
 
 Add-Type -TypeDefinition @"
 using System;
@@ -44,6 +54,7 @@ public static class StudioDisplaySetDisplayConfig {
     public const UInt32 SDC_TOPOLOGY_CLONE = 0x00000002;
     public const UInt32 SDC_TOPOLOGY_EXTEND = 0x00000004;
     public const UInt32 SDC_TOPOLOGY_EXTERNAL = 0x00000008;
+    public const UInt32 SDC_VALIDATE = 0x00000040;
     public const UInt32 SDC_APPLY = 0x00000080;
     public const UInt32 SDC_ALLOW_CHANGES = 0x00000400;
     public const UInt32 SDC_PATH_PERSIST_IF_REQUIRED = 0x00000800;
@@ -124,7 +135,7 @@ function Invoke-PrimaryDisplayModeRepair {
         [Nullable[int]]$TargetRefreshRate
     )
 
-    $deviceName = [System.Windows.Forms.Screen]::PrimaryScreen.DeviceName
+    $deviceName = Get-ModeRepairDeviceName
     $targetMode = Resolve-TargetDisplayMode -DeviceName $deviceName -RequestedWidth $TargetWidth -RequestedHeight $TargetHeight -RequestedRefreshRate $TargetRefreshRate
     $devMode = New-Object StudioDisplayDevMode
     $devMode.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf([type][StudioDisplayDevMode])
@@ -158,6 +169,9 @@ function Invoke-PrimaryDisplayModeRepair {
         throw "Display mode test failed for $deviceName with code $testResult."
     }
 
+    if ((Get-ModeRepairDeviceName) -ne $deviceName) {
+        throw "The active display changed after testing the requested mode."
+    }
     $applyResult = [StudioDisplayChangeDisplaySettings]::ChangeDisplaySettingsEx(
         $deviceName,
         [ref]$devMode,
@@ -170,6 +184,24 @@ function Invoke-PrimaryDisplayModeRepair {
         throw "Display mode apply failed for $deviceName with code $applyResult."
     }
 
+    if ((Get-ModeRepairDeviceName) -ne $deviceName) {
+        throw "The active display changed while applying the requested mode."
+    }
+    if ($script:requireVerifiedStudio) {
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            if ((Get-ModeRepairDeviceName) -ne $deviceName) {
+                throw "The active display changed while verifying the requested mode."
+            }
+            $currentMode = Get-CurrentDisplayMode -DeviceName $deviceName
+            if (Test-DisplayModeMatches -CurrentMode $currentMode -TargetMode $targetMode) {
+                break
+            }
+            if ($attempt -eq 3) {
+                throw "Studio Display XDR did not report the requested display mode after apply."
+            }
+            Start-Sleep -Milliseconds 250
+        }
+    }
     Write-Host "Applied primary display mode silently: $deviceName $($targetMode.Width)x$($targetMode.Height)@$($targetMode.RefreshRate)Hz."
 }
 
@@ -698,46 +730,134 @@ function Test-DisplayModeMatches {
     )
 }
 
-function Get-ActiveScreenSummary {
-    $screens = @([System.Windows.Forms.Screen]::AllScreens)
-    if (-not $screens) {
-        return "none"
+function Get-VerifiedStudioExternalOnly {
+    $snapshot = Get-StudioDisplayConnectionSnapshot
+    if ($snapshot.Known -and $snapshot.ExternalOnly -and $snapshot.StudioTargetKey -and $snapshot.StudioSourceName) {
+        return $snapshot
     }
-
-    return (($screens |
-            Sort-Object DeviceName |
-            ForEach-Object {
-                "{0} primary={1} bounds={2}" -f $_.DeviceName, $_.Primary, $_.Bounds.ToString()
-            }) -join "; ")
-}
-
-function Test-ExternalOnlyScreenTopology {
-    $screens = @([System.Windows.Forms.Screen]::AllScreens)
-    if ($screens.Count -ne 1) {
-        Write-Warning "External-only topology is not settled yet. Active screens=$($screens.Count): $(Get-ActiveScreenSummary)"
-        return $false
-    }
-
-    Write-Host "External-only topology verified: $(Get-ActiveScreenSummary)"
-    return $true
+    return $null
 }
 
 function Wait-ExternalOnlyScreenTopology {
+    param([string]$ExpectedTarget)
+
+    $previousSignature = $null
     for ($attempt = 1; $attempt -le $ExternalOnlyVerifyRetries; $attempt++) {
-        if (Test-ExternalOnlyScreenTopology) {
-            return $true
+        $snapshot = Get-VerifiedStudioExternalOnly
+        if ($snapshot -and (-not $ExpectedTarget -or $snapshot.StudioTargetKey -eq $ExpectedTarget)) {
+            if ($snapshot.Signature -and $snapshot.Signature -eq $previousSignature) {
+                Write-Host "Studio Display XDR external-only topology verified: $($snapshot.StudioSourceName) target=$($snapshot.StudioTargetKey)."
+                return $snapshot
+            }
+            $previousSignature = $snapshot.Signature
+        }
+        else {
+            $previousSignature = $null
         }
 
-        Start-Sleep -Milliseconds $ExternalOnlyVerifyDelayMs
+        if ($attempt -lt $ExternalOnlyVerifyRetries) {
+            Start-Sleep -Milliseconds $ExternalOnlyVerifyDelayMs
+        }
     }
 
-    return $false
+    return $null
 }
 
-function Invoke-DisplaySwitchExternalFallback {
-    Start-Process -FilePath (Join-Path $env:WINDIR "System32\DisplaySwitch.exe") -ArgumentList "/external" -WindowStyle Hidden
-    Write-Host "DisplaySwitch.exe fallback started with /external."
-    Start-Sleep -Milliseconds $TopologySettleDelayMs
+function Invoke-StudioExternalOnlyTransition {
+    $snapshot = Get-StudioDisplayConnectionSnapshot
+    if ($snapshot.Known -and $snapshot.ExternalOnly) {
+        return Wait-ExternalOnlyScreenTopology -ExpectedTarget $snapshot.StudioTargetKey
+    }
+    if (-not ($snapshot.Known -and $snapshot.StudioAvailable -and $snapshot.CanSwitch -and $snapshot.StudioTargetKey)) {
+        Write-Warning "Windows has not published a unique, available Studio Display XDR target. The current display topology will be kept."
+        return $null
+    }
+
+    $target = [string]$snapshot.StudioTargetKey
+    foreach ($useExactTarget in @($true, $false)) {
+        $method = if ($useExactTarget) { "Studio Display XDR path" } else { "saved Windows external topology" }
+        $snapshot = Get-StudioDisplayConnectionSnapshot
+        if ($snapshot.Known -and $snapshot.ExternalOnly -and $snapshot.StudioTargetKey -eq $target) {
+            return Wait-ExternalOnlyScreenTopology -ExpectedTarget $target
+        }
+        if (-not ($snapshot.Known -and $snapshot.StudioAvailable -and $snapshot.CanSwitch -and $snapshot.StudioTargetKey -eq $target)) {
+            Write-Warning "Available display targets changed before applying external-only topology."
+            return $null
+        }
+
+        if ($useExactTarget) {
+            $result = Set-StudioDisplayExternalOnlyByTarget -ExpectedKey $target -ValidateOnly
+        }
+        else {
+            $topology = [StudioDisplaySetDisplayConfig]::SDC_TOPOLOGY_EXTERNAL
+            $result = [StudioDisplaySetDisplayConfig]::SetDisplayConfig(
+                0, [IntPtr]::Zero, 0, [IntPtr]::Zero,
+                [uint32]($topology -bor [StudioDisplaySetDisplayConfig]::SDC_VALIDATE))
+        }
+        if ($result -ne 0) {
+            Write-Warning "Windows could not validate the $method (Win32 $result)."
+            continue
+        }
+
+        $snapshot = Get-StudioDisplayConnectionSnapshot
+        if ($snapshot.Known -and $snapshot.ExternalOnly -and $snapshot.StudioTargetKey -eq $target) {
+            return Wait-ExternalOnlyScreenTopology -ExpectedTarget $target
+        }
+        if (-not ($snapshot.Known -and $snapshot.StudioAvailable -and $snapshot.CanSwitch -and $snapshot.StudioTargetKey -eq $target)) {
+            Write-Warning "Available display targets changed during external-only topology validation."
+            return $null
+        }
+
+        if ($useExactTarget) {
+            $result = Set-StudioDisplayExternalOnlyByTarget -ExpectedKey $target
+        }
+        else {
+            $result = [StudioDisplaySetDisplayConfig]::SetDisplayConfig(
+                0, [IntPtr]::Zero, 0, [IntPtr]::Zero,
+                [uint32]($topology -bor [StudioDisplaySetDisplayConfig]::SDC_APPLY))
+        }
+        if ($result -eq 0) {
+            Write-Host "SetDisplayConfig requested external-only topology via the $method."
+            $verified = Wait-ExternalOnlyScreenTopology -ExpectedTarget $target
+            if ($verified -or -not $AllowDisplaySwitchFallback) { return $verified }
+            break
+        }
+        Write-Warning "Windows could not apply the $method (Win32 $result)."
+    }
+
+    if ($AllowDisplaySwitchFallback) {
+        $snapshot = Get-StudioDisplayConnectionSnapshot
+        if ($snapshot.Known -and $snapshot.ExternalOnly -and $snapshot.StudioTargetKey -eq $target) {
+            return Wait-ExternalOnlyScreenTopology -ExpectedTarget $target
+        }
+        if ($snapshot.Known -and $snapshot.StudioAvailable -and $snapshot.CanSwitch -and $snapshot.StudioTargetKey -eq $target) {
+            Start-Process -FilePath (Join-Path $env:WINDIR "System32\DisplaySwitch.exe") -ArgumentList "/external" -WindowStyle Hidden
+            Write-Host "DisplaySwitch.exe fallback started with /external."
+            return Wait-ExternalOnlyScreenTopology -ExpectedTarget $target
+        }
+    }
+    return $null
+}
+
+function Get-ModeRepairDeviceName {
+    if (-not $script:requireVerifiedStudio) {
+        if ($Topology -eq "External" -and $RequireExternalOnly -and -not (Test-LegacyExternalOnly)) {
+            throw "A single active external display could no longer be verified. Mode repair stopped."
+        }
+        return [System.Windows.Forms.Screen]::PrimaryScreen.DeviceName
+    }
+
+    $snapshot = Get-VerifiedStudioExternalOnly
+    if (-not $snapshot -or ($script:studioTargetForModeRepair -and
+            $snapshot.StudioTargetKey -ne $script:studioTargetForModeRepair)) {
+        throw "The verified Studio Display XDR is no longer the only active display. Mode repair stopped."
+    }
+    return [string]$snapshot.StudioSourceName
+}
+
+function Test-LegacyExternalOnly {
+    $snapshot = Get-StudioDisplayConnectionSnapshot
+    return [bool]($snapshot.Known -and -not $snapshot.InternalActive -and $snapshot.ActiveAvailableTargetCount -eq 1)
 }
 
 function Test-ActiveHdrMode {
@@ -767,7 +887,7 @@ function Test-CurrentModeMeetsTarget {
     }
 
     try {
-        $deviceName = [System.Windows.Forms.Screen]::PrimaryScreen.DeviceName
+        $deviceName = Get-ModeRepairDeviceName
         $currentMode = Get-CurrentDisplayMode -DeviceName $deviceName
         return ($currentMode.Width -eq [int]$TargetWidth -and $currentMode.Height -eq [int]$TargetHeight)
     }
@@ -790,7 +910,7 @@ function Invoke-StagedExternalDisplayModeRepair {
         [int]$PreferredDelayMs
     )
 
-    $deviceName = [System.Windows.Forms.Screen]::PrimaryScreen.DeviceName
+    $deviceName = Get-ModeRepairDeviceName
     $preferredMode = Resolve-TargetDisplayMode -DeviceName $deviceName -RequestedWidth $null -RequestedHeight $null -RequestedRefreshRate $PreferredRefreshRate
     $fallbackMode = $null
     $fallbackApplied = $false
@@ -831,7 +951,19 @@ function Invoke-StagedExternalDisplayModeRepair {
     }
 }
 
+if ($TopologyOnly) {
+    if ($Topology -ne "External" -or $AppleDisplayProfile -notin @("Auto", "StudioDisplayXDR")) {
+        throw "-TopologyOnly requires the Studio Display XDR external topology."
+    }
+    if (Invoke-StudioExternalOnlyTransition) { exit 0 }
+    Write-Warning "Studio Display XDR is not yet the verified external-only target."
+    exit 4
+}
+
 $resolvedAppleDisplayProfile = Resolve-AppleDisplayProfile -RequestedProfile $AppleDisplayProfile
+$script:requireVerifiedStudio = $Topology -eq "External" -and (
+    $resolvedAppleDisplayProfile -eq "StudioDisplayXDR" -or ($AppleDisplayProfile -eq "Auto" -and $RequireExternalOnly)
+)
 $profileExpectedMode = Get-AppleDisplayExpectedMode -Profile $resolvedAppleDisplayProfile
 
 $targetWidth = $Width
@@ -875,8 +1007,11 @@ $activeHdrBeforeRepair = $false
 if ($PreserveActiveHdr) {
     $activeHdrBeforeRepair = Test-ActiveHdrMode
     if ($activeHdrBeforeRepair) {
-        $externalOnlyAlreadyReady = if ($Topology -eq "External" -or $RequireExternalOnly) {
-            (@([System.Windows.Forms.Screen]::AllScreens).Count -eq 1)
+        $externalOnlyAlreadyReady = if ($script:requireVerifiedStudio) {
+            [bool](Get-VerifiedStudioExternalOnly)
+        }
+        elseif ($Topology -eq "External" -and $RequireExternalOnly) {
+            Test-LegacyExternalOnly
         }
         else {
             $true
@@ -893,62 +1028,39 @@ if ($PreserveActiveHdr) {
     }
 }
 
-$topologyFlag = switch ($Topology) {
-    "Internal" { [StudioDisplaySetDisplayConfig]::SDC_TOPOLOGY_INTERNAL }
-    "Clone" { [StudioDisplaySetDisplayConfig]::SDC_TOPOLOGY_CLONE }
-    "Extend" { [StudioDisplaySetDisplayConfig]::SDC_TOPOLOGY_EXTEND }
-    default { [StudioDisplaySetDisplayConfig]::SDC_TOPOLOGY_EXTERNAL }
-}
-
-$flags = [uint32](
-    $topologyFlag -bor
-    [StudioDisplaySetDisplayConfig]::SDC_APPLY
-)
-
-$result = [StudioDisplaySetDisplayConfig]::SetDisplayConfig(
-    0,
-    [IntPtr]::Zero,
-    0,
-    [IntPtr]::Zero,
-    $flags
-)
-
 $topologyApplied = $false
-if ($result -eq 0) {
+if ($script:requireVerifiedStudio) {
+    $verified = Invoke-StudioExternalOnlyTransition
+    if (-not $verified) {
+        Write-Warning "External-only topology verification failed. Waiting for Windows to expose Studio Display XDR as the only active target."
+        exit 4
+    }
+    $script:studioTargetForModeRepair = $verified.StudioTargetKey
     $topologyApplied = $true
-    Write-Host "SetDisplayConfig applied $Topology topology silently."
-} else {
-    Write-Warning ("SetDisplayConfig failed for {0} topology with Win32 error {1}." -f $Topology, $result)
 }
-
-if (-not $topologyApplied -and $AllowDisplaySwitchFallback) {
-    $switchArg = switch ($Topology) {
-        "Internal" { "/internal" }
-        "Clone" { "/clone" }
-        "Extend" { "/extend" }
-        default { "/external" }
+else {
+    $topologyFlag = switch ($Topology) {
+        "Internal" { [StudioDisplaySetDisplayConfig]::SDC_TOPOLOGY_INTERNAL }
+        "Clone" { [StudioDisplaySetDisplayConfig]::SDC_TOPOLOGY_CLONE }
+        "Extend" { [StudioDisplaySetDisplayConfig]::SDC_TOPOLOGY_EXTEND }
+        "External" { [StudioDisplaySetDisplayConfig]::SDC_TOPOLOGY_EXTERNAL }
     }
 
-    Start-Process -FilePath (Join-Path $env:WINDIR "System32\DisplaySwitch.exe") -ArgumentList $switchArg -WindowStyle Hidden
-    $topologyApplied = $true
-    Write-Host "DisplaySwitch.exe fallback started with $switchArg."
-}
-
-if ($Topology -eq "External" -and $RequireExternalOnly) {
-    if ($topologyApplied) {
-        Start-Sleep -Milliseconds $TopologySettleDelayMs
+    $flags = [uint32]($topologyFlag -bor [StudioDisplaySetDisplayConfig]::SDC_APPLY)
+    $result = [StudioDisplaySetDisplayConfig]::SetDisplayConfig(0, [IntPtr]::Zero, 0, [IntPtr]::Zero, $flags)
+    if ($result -eq 0) {
+        $topologyApplied = $true
+        Write-Host "SetDisplayConfig applied $Topology topology silently."
+    }
+    else {
+        Write-Warning ("SetDisplayConfig failed for {0} topology with Win32 error {1}." -f $Topology, $result)
     }
 
-    if (-not (Wait-ExternalOnlyScreenTopology)) {
-        if ($AllowDisplaySwitchFallback) {
-            Write-Warning "SetDisplayConfig did not settle into an external-only screen state; retrying through DisplaySwitch.exe /external."
-            Invoke-DisplaySwitchExternalFallback
-        }
-
-        if (-not (Wait-ExternalOnlyScreenTopology)) {
-            Write-Warning "External-only topology verification failed. Refusing to continue into display-mode/HDR repair until Windows exposes Studio Display as the only active screen."
-            exit 4
-        }
+    if (-not $topologyApplied -and $AllowDisplaySwitchFallback) {
+        $switchArg = "/" + $Topology.ToLowerInvariant()
+        Start-Process -FilePath (Join-Path $env:WINDIR "System32\DisplaySwitch.exe") -ArgumentList $switchArg -WindowStyle Hidden
+        $topologyApplied = $true
+        Write-Host "DisplaySwitch.exe fallback started with $switchArg."
     }
 }
 
@@ -960,11 +1072,21 @@ $shouldRepairPrimaryDisplayMode = (
 )
 
 if ($shouldRepairPrimaryDisplayMode) {
-    if ($topologyApplied) {
+    if ($topologyApplied -and -not $script:requireVerifiedStudio) {
         Start-Sleep -Milliseconds $TopologySettleDelayMs
     }
+    if (-not $script:requireVerifiedStudio -and $Topology -eq "External" -and $RequireExternalOnly) {
+        for ($attempt = 1; $attempt -le $ExternalOnlyVerifyRetries; $attempt++) {
+            if (Test-LegacyExternalOnly) { break }
+            if ($attempt -eq $ExternalOnlyVerifyRetries) {
+                Write-Warning "Windows did not verify a single active external display."
+                exit 4
+            }
+            Start-Sleep -Milliseconds $ExternalOnlyVerifyDelayMs
+        }
+    }
 
-    $primaryDeviceName = [System.Windows.Forms.Screen]::PrimaryScreen.DeviceName
+    $primaryDeviceName = Get-ModeRepairDeviceName
     $acceptedNativeMode = Assert-ExpectedNativeModeAvailable `
         -DeviceName $primaryDeviceName `
         -Profile $resolvedAppleDisplayProfile `
@@ -1004,6 +1126,7 @@ if ($shouldRepairPrimaryDisplayMode) {
             Write-Warning "Primary display mode repair failed: $($_.Exception.Message)"
         }
     }
+    if ($script:requireVerifiedStudio) { exit 5 }
 }
 
 if ($topologyApplied) {

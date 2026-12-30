@@ -29,6 +29,7 @@ function Write-GuardLog {
 
 Add-Type -ReferencedAssemblies @("System.Drawing.dll", "System.Windows.Forms.dll") -TypeDefinition @"
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -232,6 +233,7 @@ public static class StudioDisplayScreenshotToneMapper {
 
 public static class StudioDisplaySdrWhiteLevelNative {
     public const UInt32 QDC_ONLY_ACTIVE_PATHS = 0x00000002;
+    public const UInt32 DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME = 2;
     public const UInt32 DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2 = 15;
     public const UInt32 DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL = 11;
     public const UInt32 DISPLAYCONFIG_DEVICE_INFO_SET_SDR_WHITE_LEVEL = 0xFFFFFFEE;
@@ -258,6 +260,10 @@ public static class StudioDisplaySdrWhiteLevelNative {
     [DllImport("user32.dll")]
     public static extern Int32 DisplayConfigGetDeviceInfo(
         ref DISPLAYCONFIG_SDR_WHITE_LEVEL requestPacket);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern Int32 DisplayConfigGetDeviceInfo(
+        ref DISPLAYCONFIG_TARGET_DEVICE_NAME requestPacket);
 
     [DllImport("user32.dll")]
     public static extern Int32 DisplayConfigSetDeviceInfo(
@@ -380,6 +386,20 @@ public static class StudioDisplaySdrWhiteLevelNative {
         public UInt32 SDRWhiteLevel;
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DISPLAYCONFIG_TARGET_DEVICE_NAME {
+        public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        public UInt32 flags;
+        public UInt32 outputTechnology;
+        public UInt16 edidManufactureId;
+        public UInt16 edidProductCodeId;
+        public UInt32 connectorInstance;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+        public String monitorFriendlyDeviceName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public String monitorDevicePath;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct DISPLAYCONFIG_SET_SDR_WHITE_LEVEL {
         public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
@@ -395,19 +415,38 @@ public static class StudioDisplaySdrWhiteLevelNative {
         public Boolean HdrActive;
         public UInt32 PreviousSdrWhiteLevel;
         public UInt32 TargetSdrWhiteLevel;
+        public LUID AdapterId;
+        public UInt32 TargetId;
+        public String MonitorDevicePath;
+    }
+
+    public struct SdrWhiteRestoreResult {
+        public SdrWhiteSetResult Captured;
+        public String Status;
+        public Int32 Win32Result;
+    }
+
+    private static Int32 QueryActivePaths(out DISPLAYCONFIG_PATH_INFO[] paths, out UInt32 pathCount) {
+        UInt32 modeCount;
+        Int32 result = 122;
+        paths = new DISPLAYCONFIG_PATH_INFO[0];
+        pathCount = 0;
+        for (Int32 attempt = 0; attempt < 3 && result == 122; attempt++) {
+            result = GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, out pathCount, out modeCount);
+            if (result != 0) {
+                return result;
+            }
+            paths = new DISPLAYCONFIG_PATH_INFO[pathCount];
+            DISPLAYCONFIG_MODE_INFO[] modes = new DISPLAYCONFIG_MODE_INFO[modeCount];
+            result = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+        }
+        return result;
     }
 
     public static SdrWhiteSetResult[] SetHdrActiveTargets(Int32 targetNits, Boolean onlyLower) {
+        DISPLAYCONFIG_PATH_INFO[] paths;
         UInt32 pathCount;
-        UInt32 modeCount;
-        Int32 result = GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, out pathCount, out modeCount);
-        if (result != 0) {
-            return new SdrWhiteSetResult[] { NewErrorResult(-1, result, -1, -1) };
-        }
-
-        DISPLAYCONFIG_PATH_INFO[] paths = new DISPLAYCONFIG_PATH_INFO[pathCount];
-        DISPLAYCONFIG_MODE_INFO[] modes = new DISPLAYCONFIG_MODE_INFO[modeCount];
-        result = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+        Int32 result = QueryActivePaths(out paths, out pathCount);
         if (result != 0) {
             return new SdrWhiteSetResult[] { NewErrorResult(-1, result, -1, -1) };
         }
@@ -418,15 +457,25 @@ public static class StudioDisplaySdrWhiteLevelNative {
             DISPLAYCONFIG_PATH_INFO path = paths[i];
             DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2 color = NewAdvancedColorRequest(path);
             Int32 colorResult = DisplayConfigGetDeviceInfo(ref color);
-            Boolean hdrActive = colorResult == 0 && (((color.value & 0x20) != 0) || color.activeColorMode == 2);
+            Boolean hdrActive = colorResult == 0 && color.activeColorMode == 2;
 
             DISPLAYCONFIG_SDR_WHITE_LEVEL current = NewSdrWhiteRequest(path);
             Int32 currentResult = DisplayConfigGetDeviceInfo(ref current);
             Int32 setResult = -2;
+            String monitorDevicePath = null;
 
             if (hdrActive && currentResult == 0 && (!onlyLower || current.SDRWhiteLevel > targetLevel)) {
-                DISPLAYCONFIG_SET_SDR_WHITE_LEVEL setPacket = NewSetSdrWhiteRequest(path, targetLevel);
-                setResult = DisplayConfigSetDeviceInfo(ref setPacket);
+                DISPLAYCONFIG_TARGET_DEVICE_NAME name = NewTargetNameRequest(path);
+                setResult = DisplayConfigGetDeviceInfo(ref name);
+                if (setResult == 0) {
+                    monitorDevicePath = name.monitorDevicePath;
+                    if (String.IsNullOrEmpty(monitorDevicePath)) {
+                        setResult = -3;
+                    } else {
+                        DISPLAYCONFIG_SET_SDR_WHITE_LEVEL setPacket = NewSetSdrWhiteRequest(path, targetLevel);
+                        setResult = DisplayConfigSetDeviceInfo(ref setPacket);
+                    }
+                }
             }
 
             output[i] = new SdrWhiteSetResult {
@@ -436,11 +485,77 @@ public static class StudioDisplaySdrWhiteLevelNative {
                 SetSdrWhiteResult = setResult,
                 HdrActive = hdrActive,
                 PreviousSdrWhiteLevel = currentResult == 0 ? current.SDRWhiteLevel : 0,
-                TargetSdrWhiteLevel = targetLevel
+                TargetSdrWhiteLevel = targetLevel,
+                AdapterId = path.targetInfo.adapterId,
+                TargetId = path.targetInfo.id,
+                MonitorDevicePath = monitorDevicePath
             };
         }
 
         return output;
+    }
+
+    public static SdrWhiteRestoreResult[] RestoreCapturedTargets(SdrWhiteSetResult[] capturedTargets) {
+        DISPLAYCONFIG_PATH_INFO[] paths;
+        UInt32 pathCount;
+        Int32 queryResult = QueryActivePaths(out paths, out pathCount);
+        var output = new List<SdrWhiteRestoreResult>(capturedTargets.Length);
+        foreach (SdrWhiteSetResult captured in capturedTargets) {
+            if (queryResult != 0) {
+                output.Add(NewRestoreResult(captured, "QueryFailed", queryResult));
+                continue;
+            }
+            SdrWhiteRestoreResult result = NewRestoreResult(captured, "Disconnected", 0);
+            for (Int32 i = 0; i < pathCount; i++) {
+                DISPLAYCONFIG_PATH_INFO path = paths[i];
+                if (path.targetInfo.id != captured.TargetId
+                    || path.targetInfo.adapterId.LowPart != captured.AdapterId.LowPart
+                    || path.targetInfo.adapterId.HighPart != captured.AdapterId.HighPart) {
+                    continue;
+                }
+                result = RestoreCapturedTarget(path, captured);
+                break;
+            }
+            output.Add(result);
+        }
+        return output.ToArray();
+    }
+
+    private static SdrWhiteRestoreResult RestoreCapturedTarget(DISPLAYCONFIG_PATH_INFO path, SdrWhiteSetResult captured) {
+        DISPLAYCONFIG_TARGET_DEVICE_NAME name = NewTargetNameRequest(path);
+        Int32 result = DisplayConfigGetDeviceInfo(ref name);
+        if (result != 0) {
+            return NewRestoreResult(captured, "QueryFailed", result);
+        }
+        if (!String.Equals(name.monitorDevicePath, captured.MonitorDevicePath, StringComparison.OrdinalIgnoreCase)) {
+            return NewRestoreResult(captured, "Disconnected", 0);
+        }
+
+        DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2 color = NewAdvancedColorRequest(path);
+        result = DisplayConfigGetDeviceInfo(ref color);
+        if (result != 0) {
+            return NewRestoreResult(captured, "QueryFailed", result);
+        }
+        if (color.activeColorMode != 2) {
+            return NewRestoreResult(captured, "Inactive", 0);
+        }
+
+        DISPLAYCONFIG_SDR_WHITE_LEVEL current = NewSdrWhiteRequest(path);
+        result = DisplayConfigGetDeviceInfo(ref current);
+        if (result != 0) {
+            return NewRestoreResult(captured, "QueryFailed", result);
+        }
+        if (current.SDRWhiteLevel != captured.TargetSdrWhiteLevel) {
+            return NewRestoreResult(captured, "Changed", 0);
+        }
+
+        DISPLAYCONFIG_SET_SDR_WHITE_LEVEL request = NewSetSdrWhiteRequest(path, captured.PreviousSdrWhiteLevel);
+        result = DisplayConfigSetDeviceInfo(ref request);
+        return NewRestoreResult(captured, result == 0 ? "Restored" : "SetFailed", result);
+    }
+
+    private static SdrWhiteRestoreResult NewRestoreResult(SdrWhiteSetResult captured, String status, Int32 result) {
+        return new SdrWhiteRestoreResult { Captured = captured, Status = status, Win32Result = result };
     }
 
     public static Double SdrWhiteLevelToNits(UInt32 level) {
@@ -480,6 +595,15 @@ public static class StudioDisplaySdrWhiteLevelNative {
         DISPLAYCONFIG_SDR_WHITE_LEVEL request = new DISPLAYCONFIG_SDR_WHITE_LEVEL();
         request.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL;
         request.header.size = (UInt32)Marshal.SizeOf(typeof(DISPLAYCONFIG_SDR_WHITE_LEVEL));
+        request.header.adapterId = path.targetInfo.adapterId;
+        request.header.id = path.targetInfo.id;
+        return request;
+    }
+
+    private static DISPLAYCONFIG_TARGET_DEVICE_NAME NewTargetNameRequest(DISPLAYCONFIG_PATH_INFO path) {
+        DISPLAYCONFIG_TARGET_DEVICE_NAME request = new DISPLAYCONFIG_TARGET_DEVICE_NAME();
+        request.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+        request.header.size = (UInt32)Marshal.SizeOf(typeof(DISPLAYCONFIG_TARGET_DEVICE_NAME));
         request.header.adapterId = path.targetInfo.adapterId;
         request.header.id = path.targetInfo.id;
         return request;
@@ -571,6 +695,31 @@ function Convert-SdrWhiteLevelToNits {
     return [Math]::Round([StudioDisplaySdrWhiteLevelNative]::SdrWhiteLevelToNits($Level), 1)
 }
 
+function Invoke-GuardSdrWhiteWrite {
+    param([Parameter(Mandatory = $true)][scriptblock]$Operation)
+
+    $writeMutex = [System.Threading.Mutex]::new($false, "StudioDisplayHdrSdrWhiteWrite")
+    $ownsMutex = $false
+    try {
+        try {
+            $ownsMutex = $writeMutex.WaitOne(250)
+        }
+        catch [System.Threading.AbandonedMutexException] {
+            $ownsMutex = $true
+        }
+        if (-not $ownsMutex) {
+            throw "An SDR content brightness change is already in progress."
+        }
+        & $Operation
+    }
+    finally {
+        if ($ownsMutex) {
+            $writeMutex.ReleaseMutex()
+        }
+        $writeMutex.Dispose()
+    }
+}
+
 function Invoke-SdrWhiteLevelSet {
     param(
         [Parameter(Mandatory = $true)]
@@ -579,7 +728,9 @@ function Invoke-SdrWhiteLevelSet {
     )
 
     try {
-        return @([StudioDisplaySdrWhiteLevelNative]::SetHdrActiveTargets($TargetNits, [bool]$OnlyLower))
+        return @(Invoke-GuardSdrWhiteWrite {
+            [StudioDisplaySdrWhiteLevelNative]::SetHdrActiveTargets($TargetNits, [bool]$OnlyLower)
+        })
     }
     catch {
         Write-GuardLog "SDR white set call failed: $($_.Exception.Message)"
@@ -602,6 +753,10 @@ function Start-ScreenshotSafeSdrWhite {
         return $script:sdrWhiteTemporarilyLowered
     }
     $script:lastPreparedHotkeyTicks = $ticks
+
+    if ($script:sdrWhiteTemporarilyLowered) {
+        return $true
+    }
 
     $state = Get-HdrScreenshotGuardDisplayState
     $script:displayState = $state
@@ -626,7 +781,7 @@ function Start-ScreenshotSafeSdrWhite {
     }
 
     $previousNits = Convert-SdrWhiteLevelToNits -Level ([UInt32]($successful | Select-Object -First 1).PreviousSdrWhiteLevel)
-    $script:sdrWhiteRestoreNits = [int][Math]::Round($previousNits)
+    $script:sdrWhiteRestoreTargets = @($successful)
     $script:sdrWhiteTemporarilyLowered = $true
     $waitSeconds = if ($HotkeyInfo.Name -eq "Win+Shift+S") { $MaxCaptureWaitSeconds } else { $PrintScreenWaitSeconds }
     $script:sdrWhiteRestoreDueAt = (Get-Date).AddSeconds([Math]::Max(2, $waitSeconds))
@@ -646,27 +801,44 @@ function Test-ScreenshotCancelledAfterPrepare {
 function Restore-ScreenshotSdrWhite {
     param([string]$Reason = "screenshot complete")
 
-    if (-not $script:sdrWhiteTemporarilyLowered -or -not $script:sdrWhiteRestoreNits) {
+    if (-not $script:sdrWhiteTemporarilyLowered -or $script:sdrWhiteRestoreTargets.Count -eq 0) {
         return $false
     }
 
-    $target = [int]$script:sdrWhiteRestoreNits
-    $restoreResults = Invoke-SdrWhiteLevelSet -TargetNits $target
-    $successful = @($restoreResults | Where-Object { $_.HdrActive -and $_.SetSdrWhiteResult -eq 0 })
-    if ($successful) {
-        Write-GuardLog "restored SDR white after ${Reason}: target=$target nits."
+    try {
+        $restoreResults = @(Invoke-GuardSdrWhiteWrite {
+            [StudioDisplaySdrWhiteLevelNative]::RestoreCapturedTargets($script:sdrWhiteRestoreTargets)
+        })
+    }
+    catch {
+        Write-GuardLog "SDR white restore failed after ${Reason}: $($_.Exception.Message)"
+        return $false
+    }
+
+    $pending = @()
+    foreach ($result in $restoreResults) {
+        $captured = $result.Captured
+        if ($result.Status -eq "Restored") {
+            $target = Convert-SdrWhiteLevelToNits -Level $captured.PreviousSdrWhiteLevel
+            Write-GuardLog "restored SDR white after ${Reason}: path=$($captured.PathIndex), target=$target nits."
+        }
+        elseif ($result.Status -in @("QueryFailed", "SetFailed")) {
+            $pending += $captured
+            Write-GuardLog "failed to restore captured SDR white after ${Reason}: path=$($captured.PathIndex), status=$($result.Status), result=$($result.Win32Result)."
+        }
+        else {
+            Write-GuardLog "skipped SDR white restore after ${Reason}: path=$($captured.PathIndex), status=$($result.Status)."
+        }
+    }
+    $script:sdrWhiteRestoreTargets = $pending
+    if ($pending.Count -eq 0) {
         $script:sdrWhiteTemporarilyLowered = $false
-        $script:sdrWhiteRestoreNits = $null
         $script:sdrWhiteRestoreDueAt = [DateTime]::MinValue
         $script:displayState = Get-HdrScreenshotGuardDisplayState
         $script:lastDisplayStateProbeAt = Get-Date
         return $true
     }
 
-    $details = (($restoreResults | ForEach-Object {
-        "path=$($_.PathIndex),hdr=$($_.HdrActive),queryColor=$($_.QueryAdvancedColorResult),querySdr=$($_.QuerySdrWhiteResult),set=$($_.SetSdrWhiteResult),prev=$($_.PreviousSdrWhiteLevel),target=$($_.TargetSdrWhiteLevel)"
-    }) -join "; ")
-    Write-GuardLog "failed to restore SDR white after $Reason. target=$target nits details=$details"
     return $false
 }
 
@@ -743,8 +915,17 @@ if ($SelfTest) {
     $restoreProbe = @()
     if ($state.HdrActive -and $state.SdrWhiteNits -gt $SafeSdrWhiteNits) {
         $setProbe = Invoke-SdrWhiteLevelSet -TargetNits $SafeSdrWhiteNits -OnlyLower
-        Start-Sleep -Milliseconds 300
-        $restoreProbe = Invoke-SdrWhiteLevelSet -TargetNits ([int][Math]::Round($state.SdrWhiteNits))
+        $captured = @($setProbe | Where-Object { $_.HdrActive -and $_.QuerySdrWhiteResult -eq 0 -and $_.SetSdrWhiteResult -eq 0 })
+        if ($captured.Count -gt 0) {
+            try {
+                Start-Sleep -Milliseconds 300
+            }
+            finally {
+                $restoreProbe = @(Invoke-GuardSdrWhiteWrite {
+                    [StudioDisplaySdrWhiteLevelNative]::RestoreCapturedTargets($captured)
+                })
+            }
+        }
     }
     [pscustomobject]@{
         HotkeyHookTypeReady = ([type]"StudioDisplayScreenshotHotkeyNative" -ne $null)
@@ -753,7 +934,7 @@ if ($SelfTest) {
         SdrWhiteNits = $state.SdrWhiteNits
         SafeSdrWhiteNits = $SafeSdrWhiteNits
         SdrWhiteSetProbe = (($setProbe | ForEach-Object { "path=$($_.PathIndex),hdr=$($_.HdrActive),querySdr=$($_.QuerySdrWhiteResult),set=$($_.SetSdrWhiteResult),prev=$($_.PreviousSdrWhiteLevel),target=$($_.TargetSdrWhiteLevel)" }) -join "; ")
-        SdrWhiteRestoreProbe = (($restoreProbe | ForEach-Object { "path=$($_.PathIndex),hdr=$($_.HdrActive),querySdr=$($_.QuerySdrWhiteResult),set=$($_.SetSdrWhiteResult),prev=$($_.PreviousSdrWhiteLevel),target=$($_.TargetSdrWhiteLevel)" }) -join "; ")
+        SdrWhiteRestoreProbe = (($restoreProbe | ForEach-Object { "path=$($_.Captured.PathIndex),status=$($_.Status),result=$($_.Win32Result)" }) -join "; ")
     }
     exit 0
 }
@@ -777,7 +958,7 @@ $displayState = [pscustomobject]@{
 $ignoreNextClipboardSequence = $false
 $lastPreparedHotkeyTicks = 0
 $sdrWhiteTemporarilyLowered = $false
-$sdrWhiteRestoreNits = $null
+$sdrWhiteRestoreTargets = @()
 $sdrWhiteRestoreDueAt = [DateTime]::MinValue
 
 try {
@@ -834,6 +1015,9 @@ try {
     [System.Windows.Forms.Application]::Run($context)
 }
 finally {
+    if ($script:sdrWhiteTemporarilyLowered) {
+        Restore-ScreenshotSdrWhite -Reason "guard stopping" | Out-Null
+    }
     Write-GuardLog "stopped."
 
     if ($timer) {

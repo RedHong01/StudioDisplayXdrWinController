@@ -4,7 +4,8 @@ param(
     [switch]$Disable,
     [switch]$EnableAdvancedColorFallback,
     [switch]$ForcePacketWhenUnsupported,
-    [switch]$SkipVerification
+    [switch]$SkipVerification,
+    [switch]$RequireStudioDisplayOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -301,6 +302,14 @@ function Get-AdvancedColorPreflight {
 }
 
 $desiredState = [bool]$Enable
+if ($RequireStudioDisplayOnly) {
+    . (Join-Path $scriptRoot "StudioDisplayHid.ps1")
+    $expectedStudioTarget = Get-StudioDisplayConnectionSnapshot
+    if (-not ($expectedStudioTarget.Known -and $expectedStudioTarget.ExternalOnly -and $expectedStudioTarget.StudioTargetKey)) {
+        Write-Warning "Studio Display XDR is not the only verified active display. Deferring the HDR request."
+        exit 5
+    }
+}
 $queryError = 0
 $paths = @([StudioDisplayHdrStateNative]::QueryActivePaths([ref]$queryError))
 if ($queryError -ne 0) {
@@ -312,6 +321,18 @@ if (-not $paths) {
 }
 
 $preflight = Get-AdvancedColorPreflight
+if ($RequireStudioDisplayOnly) {
+    $currentStudioTarget = Get-StudioDisplayConnectionSnapshot
+    $activeTargetKey = if ($paths.Count -eq 1 -and $paths[0].targetInfo.targetAvailable) {
+        $target = $paths[0].targetInfo
+        "{0:X8}:{1:X8}:{2}" -f $target.adapterId.HighPart, $target.adapterId.LowPart, $target.id
+    }
+    if (-not ($currentStudioTarget.Known -and $currentStudioTarget.ExternalOnly -and
+        $activeTargetKey -eq $expectedStudioTarget.StudioTargetKey -and $activeTargetKey -eq $currentStudioTarget.StudioTargetKey)) {
+        Write-Warning "Studio Display XDR topology changed during HDR preflight. Deferring the HDR request."
+        exit 5
+    }
+}
 $skipHdrPacketBecauseUnsupported = [bool](
     $desiredState -and
     $preflight.HdrSupportKnown -and

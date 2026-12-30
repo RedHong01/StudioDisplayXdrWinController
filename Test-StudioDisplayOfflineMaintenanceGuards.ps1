@@ -170,8 +170,8 @@ function Test-RepairLogMarksAppleUsbRebootRequired {
         $text = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
         return [bool](
             $text -match 'APPLE_USB_REBOOT_REQUIRED=True' -or
-            $text -match 'System reboot is needed to complete configuration operations' -or
-            $text -match 'exitCode=3010'
+            $text -match 'Restart result for Apple USB[^\r\n]*\bexitCode=3010\b' -or
+            $text -match 'Apple USB/HID interface repair:\s*pnputil:\s*System reboot is needed to complete configuration operations'
         )
     }
     catch {
@@ -179,42 +179,132 @@ function Test-RepairLogMarksAppleUsbRebootRequired {
     }
 }
 
-function Get-LatestObserverSnapshot {
+function Get-CurrentXdrGuardState {
+    $ErrorActionPreference = 'Stop'
     try {
-        $latest = Get-ChildItem -LiteralPath $reportsRoot -Filter "StudioDisplayPassiveHotplugObserver-*.jsonl" -ErrorAction Stop |
-            Sort-Object LastWriteTime -Descending |
-            Select-Object -First 1
-        if (-not $latest) {
-            return $null
+        . (Join-Path $InstallRoot 'StudioDisplayHid.ps1')
+        $target = Get-StudioDisplayScopedXdrConnection
+        if (-not $target) { throw 'Windows has no single verified active XDR target in this session.' }
+        $color = Get-StudioDisplayScopedXdrColor -Connection $target
+        if ($null -eq $color -or $color.HighDynamicRangeSupported -isnot [bool]) { throw 'No valid HDR capability readback for the XDR.' }
+        $modes = (& (Join-Path $InstallRoot 'Test-StudioDisplayResolutionLadder.ps1') -DeviceName $target.StudioSourceName 6>&1 | Out-String -Width 260)
+        $current = [regex]::Match($modes, '(?m)^Current mode:\s*(\d+)x(\d+)@(\d+)Hz')
+        if (-not $current.Success) { throw 'No readable current output mode for the XDR source.' }
+        $brightness = Get-StudioDisplayBrightnessPercent
+        if ($null -eq $brightness -or [string]$brightness -notmatch '^\d{1,3}$' -or [int]$brightness -gt 100) { throw 'No valid hardware brightness readback for the XDR.' }
+        $check = Get-StudioDisplayScopedXdrConnection -ExpectedTargetKey $target.StudioTargetKey -ExpectedMonitorDevicePath $target.StudioMonitorDevicePath
+        if (-not $check -or $check.StudioSourceName -ne $target.StudioSourceName) { throw 'The XDR display path changed during the readback.' }
+        $finalColor = Get-StudioDisplayScopedXdrColor -Connection $check
+        if (-not $finalColor -or $finalColor.HighDynamicRangeSupported -ne $color.HighDynamicRangeSupported -or $finalColor.ActiveColorMode -ne $color.ActiveColorMode) {
+            throw 'The XDR color state changed during the readback.'
         }
-
-        $lines = @(Get-Content -LiteralPath $latest.FullName -Tail 200 -ErrorAction Stop)
-        [array]::Reverse($lines)
-        foreach ($line in $lines) {
-            if ([string]::IsNullOrWhiteSpace($line)) {
-                continue
-            }
-
-            try {
-                $event = $line | ConvertFrom-Json -ErrorAction Stop
-            }
-            catch {
-                continue
-            }
-
-            if ($event.Kind -eq "snapshot") {
-                return [pscustomobject]@{
-                    Path = $latest.FullName
-                    Event = $event
-                }
-            }
+        $mode = [string]$color.ActiveColorMode
+        $healthy = $color.HighDynamicRangeSupported -and $mode -eq 'DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR'
+        $unsupported = -not $color.HighDynamicRangeSupported -and $mode -in 'DISPLAYCONFIG_ADVANCED_COLOR_MODE_WCG','DISPLAYCONFIG_ADVANCED_COLOR_MODE_SDR'
+        return [pscustomobject]@{
+            ReadAt=(Get-Date).ToString('o'); Target=$target.StudioTargetKey; Monitor=$target.StudioMonitorDevicePath
+            CurrentMode=$current.Value; Current5K60OrHigher=($current.Groups[1].Value -eq '5120' -and $current.Groups[2].Value -eq '2880' -and [int]$current.Groups[3].Value -ge 59)
+            FiveK60Enumerated=($modes -match '(?m)^5K 60Hz legacy Studio Display fallback\s+5120\s+2880\s+60\s+True(?:\s|$)')
+            Mode=$mode; HdrActiveAndSupported=$healthy; HdrUnsupportedAndInactive=$unsupported; Brightness=[int]$brightness
         }
     }
     catch {
-        return $null
+        return [pscustomobject]@{Error=$_.Exception.Message}
     }
+}
 
-    return $null
+function Test-ReconnectAndHdrEvidence {
+    $ErrorActionPreference = "Stop"
+    $fixture = Join-Path ([IO.Path]::GetTempPath()) ("StudioDisplayGateTest-" + [Guid]::NewGuid().ToString("N"))
+    $lastFailureStateFile = Join-Path $fixture "failure.json"
+    $hdrGateBlockStateFile = Join-Path $fixture "gate.json"
+    $physicalReenumerationStateFile = Join-Path $fixture "connection.json"
+    [IO.Directory]::CreateDirectory($fixture) | Out-Null
+    try {
+        # Load named functions only. Neither the tray nor the task's entry point runs.
+        $definitions = @{
+            $manager = @("New-StudioDisplayHotplugState", "Update-StudioDisplayHotplugState", "Invoke-StudioDisplayHotplugWatch",
+                "Start-StudioDisplayHotplugRestore", "Save-StudioDisplayPhysicalReenumerationState", "Invoke-StudioDisplayHdrActivation",
+                "Reset-StudioDisplayHdrGateBlock", "Clear-StudioDisplayHdrGateBlockState", "Clear-StudioDisplayLastFailureState")
+            $autoRepair = @("Get-AutoRepairStateUpdatedAt", "Get-AutoRepairPhysicalReenumerationMarker", "Clear-AutoRepairPhysicalGateIfReenumerated")
+        }
+        foreach ($source in $definitions.Keys) {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($source, [ref]$null, [ref]$null)
+            foreach ($name in $definitions[$source]) {
+                $node = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+                if (-not $node) { throw "Missing fixture function $name" }
+                . ([scriptblock]::Create($node.Extent.Text))
+            }
+        }
+        function Get-StudioDisplayConnectionSnapshot { $connectionFixture }
+        function Get-StudioDisplayResolutionRuntimeState { @{ Known=$true; HasCurrent5K=$true; Has5K60Enumerated=$false } }
+        function Get-StudioDisplayHdrRuntimeState { @{ Known=$true; HdrActive=$false; HdrSupported=$true; HdrUnsupported=$false } }
+        function Get-AutoRepairSystemBootTime { (Get-Date).AddDays(-1) }
+        function Test-StudioDisplayTargetRefreshActive { $false }
+        function Test-StudioDisplayPipelineStable { $false }
+        function Update-StudioDisplayIntegratedRepairMonitor { "Idle" }
+        function Clear-StudioDisplayExpiredRepairBackoffs {}
+        function Get-DisplayRepairBlockReason {}
+        function Reset-StudioDisplayResolutionModeTableBlock {}
+        function Start-StudioDisplayPassiveHotplugObserver {}
+        function Start-BrightnessServices {}
+        function Save-StudioDisplayPipelineDecision {}
+        function Save-StudioDisplayAutomationMaintenanceState {}
+        function Write-AppLog {}
+        function Write-AutoRepairLog {}
+        function Start-Process { throw "Unexpected process launch in offline guard" }
+
+        $script:hotplugState = New-StudioDisplayHotplugState -SkipStartup
+        $failure = [pscustomobject]@{ UpdatedAt=(Get-Date).AddMinutes(-2).ToString("o"); AppleUsbRebootRequired=$true }
+        $failure | ConvertTo-Json | Set-Content -LiteralPath $lastFailureStateFile
+        $failure | ConvertTo-Json | Set-Content -LiteralPath $hdrGateBlockStateFile
+        $initialFailureHash = (Get-FileHash -LiteralPath $lastFailureStateFile).Hash
+        $connectionFixture = @{ Known=$true; Signature="internal"; StudioActive=$false; StudioAvailable=$false; UsbPresent=$false }
+        Invoke-StudioDisplayHotplugWatch
+        Invoke-StudioDisplayHotplugWatch
+        $retained = $script:hotplugState.ConfirmedAbsent -and (Test-Path $hdrGateBlockStateFile) -and
+            (Test-Path $lastFailureStateFile) -and (Get-FileHash $lastFailureStateFile).Hash -eq $initialFailureHash -and
+            -not (Test-Path $physicalReenumerationStateFile)
+        New-GuardResult -Name "guard:disconnect-preserves-failure" -Passed $retained -Detail "Two confirmed absent samples must retain USB evidence and leave the reconnect marker absent."
+
+        $connectionFixture = @{ Known=$true; Signature="external"; StudioActive=$true; StudioAvailable=$true; ExternalOnly=$true; UsbPresent=$true }
+        Update-StudioDisplayHotplugState $script:hotplugState $connectionFixture
+        Update-StudioDisplayHotplugState $script:hotplugState $connectionFixture
+        Start-StudioDisplayHotplugRestore -Event $script:hotplugState.PendingReason
+        $marker = Get-AutoRepairPhysicalReenumerationMarker
+        $released = $script:hotplugState.PendingReason -eq "Reconnect" -and $marker -and
+            (Get-FileHash $lastFailureStateFile).Hash -eq $initialFailureHash -and
+            (Clear-AutoRepairPhysicalGateIfReenumerated -LastFailureState $failure) -and -not (Test-Path $lastFailureStateFile)
+        New-GuardResult -Name "guard:verified-reconnect-releases-previous-failure" -Passed $released -Detail "Returning USB and video create a new marker that the worker can consume against older failure evidence."
+
+        $nonPhysicalRejected = $true
+        foreach ($event in "Disconnected", "PowerResume", "HdrGateOpened") {
+            @{ Version=2; UpdatedAt=(Get-Date).ToString("o"); Event=$event } | ConvertTo-Json | Set-Content $physicalReenumerationStateFile
+            if (Get-AutoRepairPhysicalReenumerationMarker) { $nonPhysicalRejected = $false }
+        }
+        New-GuardResult -Name "guard:worker-rejects-nonphysical-markers" -Passed $nonPhysicalRejected -Detail "Disconnect alone, resume, and HDR capability changes cannot certify a cable reconnect."
+
+        [IO.File]::Delete($physicalReenumerationStateFile)
+        $failure | ConvertTo-Json | Set-Content $lastFailureStateFile
+        $failure | ConvertTo-Json | Set-Content $hdrGateBlockStateFile
+        $script:hdrGateRequiresPhysicalReenumeration = $true
+        $script:hotplugExternalReadyAt = [DateTime]::MinValue
+        $script:hdrActiveResolutionSettleUntil = [DateTime]::MinValue
+        $hdrActiveResolutionSettleSeconds = 60
+        Invoke-StudioDisplayHdrActivation -Reason "offline fixture" | Out-Null
+        $cleared = -not $script:hdrGateRequiresPhysicalReenumeration -and -not (Test-Path $hdrGateBlockStateFile) -and
+            -not (Test-Path $lastFailureStateFile) -and -not (Test-Path $physicalReenumerationStateFile)
+        New-GuardResult -Name "guard:hdr-open-during-settle-releases-gate" -Passed $cleared -Detail "Observed HDR support during mode-table recovery clears previous failures without creating a physical reconnect marker."
+    }
+    catch {
+        New-GuardResult -Name "guard:reconnect-evidence-fixture" -Passed $false -Detail $_.Exception.Message
+    }
+    finally {
+        foreach ($file in $lastFailureStateFile, $hdrGateBlockStateFile, $physicalReenumerationStateFile) {
+            [IO.File]::Delete($file)
+        }
+        [IO.Directory]::Delete($fixture)
+    }
 }
 
 $integratedRepair = Join-Path $SourceRoot "Repair-StudioDisplayIntegrated.ps1"
@@ -245,16 +335,15 @@ $results.Add((Test-FileContains -Path $integratedRepair -Pattern 'Existing Apple
 $results.Add((Test-FileContains -Path $integratedRepair -Pattern 'Apple USB/HID interface repair skipped because \$appleUsbRepairSkipReason' -Name "guard:accurate-apple-usb-skip-reason" -Detail "skip logging preserves the true gate reason")) | Out-Null
 $results.Add((Test-FileContains -Path $watcher -Pattern 'skipped because an existing Apple USB reboot-required HDR gate is active' -Name "guard:observer-classifies-persisted-gate-skip" -Detail "observer classifies persisted gate skips as reboot-required")) | Out-Null
 $results.Add((Test-FileContains -Path $manager -Pattern 'Clear-StudioDisplayLastFailureState' -Name "guard:clear-stale-last-failure-function" -Detail "manager can clear stale failure evidence after physical re-enumeration")) | Out-Null
-$results.Add((Test-FileContains -Path $manager -Pattern 'physical re-enumeration observed' -Name "guard:reconnect-invalidates-stale-last-failure" -Detail "reconnect path invalidates stale Apple USB reboot-required failures before retry")) | Out-Null
-$results.Add((Test-FileContains -Path $manager -Pattern 'Studio Display disconnected' -Name "guard:disconnect-invalidates-stale-last-failure" -Detail "disconnect path invalidates stale Apple USB reboot-required failures")) | Out-Null
+foreach ($check in Test-ReconnectAndHdrEvidence) {
+    $results.Add($check) | Out-Null
+}
 $results.Add((Test-FileContains -Path $manager -Pattern 'Save-StudioDisplayPhysicalReenumerationState' -Name "guard:manager-records-physical-reenumeration-marker" -Detail "manager persists true disconnect/reconnect/resume evidence for offline repair workers")) | Out-Null
-$results.Add((Test-FileContains -Path $manager -Pattern 'HdrGateOpened' -Name "guard:hdr-open-during-settle-invalidates-stale-gate" -Detail "transient HDR support during hot-plug settle records a fresh marker so auto repair cannot restore stale Apple USB gates")) | Out-Null
 $results.Add((Test-FileContains -Path $manager -Pattern 'Clear-StudioDisplayLastFailureState -Reason \$hdrOpenedGateReason' -Name "guard:hdr-open-during-settle-clears-last-failure" -Detail "HDR visible during 5K mode-table settle clears stale Apple USB 3010 failure evidence")) | Out-Null
-$results.Add((Test-FileContains -Path $autoRepair -Pattern 'Disconnected\|Reconnected\|PowerResume\|HdrGateOpened' -Name "guard:auto-repair-accepts-hdr-open-marker" -Detail "auto repair treats transient HDR-open evidence as a fresh marker that can invalidate stale gates")) | Out-Null
 $results.Add((Test-FileContains -Path $autoRepair -Pattern 'WindowsRestartRequired' -Name "guard:auto-repair-classifies-reboot-after-physical-marker" -Detail "Apple USB 3010 after physical re-enumeration is classified as waiting for Windows restart, not more hot-plug loops")) | Out-Null
-$results.Add((Test-FileContains -Path $autoRepair -Pattern 'physicalMarkerNearFailure' -Name "guard:auto-repair-migrates-legacy-3010-gate" -Detail "legacy Apple USB 3010 states are upgraded when a nearby physical re-enumeration marker exists")) | Out-Null
-$results.Add((Test-FileContains -Path $manager -Pattern 'Migrated legacy Studio Display Apple USB 3010 failure state to WindowsRestartRequired' -Name "guard:manager-persists-legacy-3010-migration" -Detail "manager writes migrated Windows restart gates back to the shared failure JSON")) | Out-Null
-$results.Add((Test-FileContains -Path $autoRepair -Pattern 'Migrated legacy Studio Display Apple USB 3010 failure state to WindowsRestartRequired before skipping deep repair' -Name "guard:auto-repair-persists-legacy-3010-migration" -Detail "scheduled repair writes migrated Windows restart gates before skipping deep repair")) | Out-Null
+$results.Add((Test-FileContains -Path $autoRepair -Pattern '\$physicalMarker = \$script:reconnectUsedForRepair' -Name "guard:auto-repair-records-consumed-reconnect" -Detail "a confirmed reconnect belongs only to the repair attempt that consumed it")) | Out-Null
+$results.Add((Test-FileContains -Path $manager -Pattern '\$marker\.UpdatedAt -gt \$updatedAt' -Name "guard:manager-supersedes-older-failure" -Detail "a newer verified connection supersedes the previous failure without changing the recorded USB result")) | Out-Null
+$results.Add((Test-FileContains -Path $autoRepair -Pattern '\$marker\.Version -ne 2' -Name "guard:auto-repair-requires-confirmed-marker" -Detail "older markers that could be produced during device repair cannot reopen a USB gate")) | Out-Null
 $results.Add((Test-FileContains -Path $manager -Pattern 'Cleared stale Studio Display failure state from before current boot' -Name "guard:manager-clears-stale-failure-after-reboot" -Detail "manager deletes pre-reboot Apple USB failure JSON instead of only ignoring it in memory")) | Out-Null
 $results.Add((Test-FileContains -Path $manager -Pattern 'Clear-StudioDisplayStaleLastFailureStateAfterBoot -Reason "tray startup"' -Name "guard:manager-clears-stale-failure-during-tray-startup" -Detail "tray startup clears pre-reboot Apple USB failure JSON before restoring persisted HDR gates")) | Out-Null
 $results.Add((Test-FileContains -Path $autoRepair -Pattern 'Cleared stale Studio Display last failure state because the machine rebooted after it was recorded' -Name "guard:auto-repair-clears-stale-failure-after-reboot" -Detail "scheduled repair deletes pre-reboot Apple USB failure JSON before evaluating gates")) | Out-Null
@@ -263,7 +352,7 @@ $results.Add((Test-FileContains -Path $autoRepair -Pattern 'Cleared stale Studio
 $results.Add((Test-FileContains -Path $manager -Pattern 'PostRebootRecoveryProbe' -Name "guard:manager-records-post-reboot-recovery-probe" -Detail "manager records an explicit post-reboot recovery probe after clearing stale restart-gate state")) | Out-Null
 $results.Add((Test-FileContains -Path $manager -Pattern '\$staleFailureClearedAfterBoot -or \$staleMaintenanceClearedAfterBoot' -Name "guard:manager-probes-after-stale-failure-or-maintenance-clear" -Detail "post-reboot recovery probe is triggered when either failure or maintenance restart-gate state was cleared")) | Out-Null
 $results.Add((Test-FileContains -Path $manager -Pattern 'HdrGateWaitingForWindowsRestart' -Name "guard:manager-reports-windows-restart-gate" -Detail "manager reports a distinct Windows restart gate after physical re-enumeration has already been tried")) | Out-Null
-$results.Add((Test-FileContains -Path $autoRepair -Pattern 'SkipUntilWindowsRestart' -Name "guard:auto-repair-skips-until-windows-restart" -Detail "scheduled repair does not repeat disruptive deep repair after Apple USB 3010 survives physical re-enumeration")) | Out-Null
+$results.Add((Test-FileContains -Path $autoRepair -Pattern 'WaitForRestartOrReconnect' -Name "guard:auto-repair-waits-after-usb-3010" -Detail "scheduled repair preserves an Apple USB 3010 until a confirmed new connection or reboot")) | Out-Null
 $results.Add((Test-FileContains -Path $manager -Pattern 'Restore-BrightnessServicesWhenSafe' -Name "guard:manager-restores-brightness-after-stale-repair" -Detail "manager restarts brightness workers after a stalled/non-active repair releases the display pipeline")) | Out-Null
 $results.Add((Test-FileContains -Path $manager -Pattern 'pipeline was no longer actively repairing' -Name "guard:brightness-recovery-not-limited-to-physical-gate" -Detail "brightness worker recovery is not limited to the Apple USB physical-gate path")) | Out-Null
 $results.Add((Test-FileContains -Path $autoRepair -Pattern 'StudioDisplayPhysicalReenumerationState\.json' -Name "guard:auto-repair-reads-physical-reenumeration-marker" -Detail "scheduled repair can clear stale gates after a newer physical re-enumeration marker")) | Out-Null
@@ -288,7 +377,10 @@ $maintenanceState = Read-JsonFile -Path $maintenanceStatePath
 $managerPid = Get-ManagedPidState -FileName "StudioDisplayManager.pid"
 $mirrorPid = Get-ManagedPidState -FileName "SystemBrightnessMirror.pid"
 $bridgePid = Get-ManagedPidState -FileName "BrightnessKeyBridge.pid"
-$observerSnapshot = Get-LatestObserverSnapshot
+$live = Get-CurrentXdrGuardState
+$brightnessWorkersReady = [bool]($managerPid.Running -and $mirrorPid.Running -and $bridgePid.Running)
+$liveVideoReady = [bool](-not $live.Error -and $live.Current5K60OrHigher -and $live.FiveK60Enumerated)
+$gateIsSafe = $false
 
 if ($maintenanceState) {
     $failureRepairLog = if ($maintenanceState.Failure -and $maintenanceState.Failure.PSObject.Properties.Name -contains "RepairLog") {
@@ -303,62 +395,40 @@ if ($maintenanceState) {
     $safeHoldStages = @("HdrGateWaitingForPhysicalReenumeration", "HdrGateWaitingForWindowsRestart")
     $gateIsSafe = [bool](
         ($safeHoldStages -contains [string]$maintenanceState.Stage) -and
-        $maintenanceState.RequiresPhysicalReenumeration -and
-        $maintenanceState.Resolution.Current5K -and
-        $maintenanceState.Resolution.FiveK60Enumerated -and
-        $maintenanceState.Hdr.HdrUnsupported -and
-        -not $maintenanceState.Hdr.HdrActive -and
+        $maintenanceState.RequiresPhysicalReenumeration -eq $true -and
+        $maintenanceState.Resolution.Current5K -eq $true -and
+        $maintenanceState.Resolution.FiveK60Enumerated -eq $true -and
+        $maintenanceState.Hdr.HdrUnsupported -eq $true -and
+        $maintenanceState.Hdr.HdrSupported -eq $false -and
+        $maintenanceState.Hdr.HdrActive -eq $false -and
         $failureRebootRequired
     )
-    $results.Add((New-GuardResult -Name "runtime:physical-or-restart-gate-preserves-5k60" -Passed $gateIsSafe -Detail "maintenance state is waiting for safe physical/restart recovery while preserving 5K60" -Data $maintenanceState)) | Out-Null
+    $healthyRecord = $maintenanceState.Resolution.Current5K -eq $true -and $maintenanceState.Resolution.FiveK60Enumerated -eq $true -and
+        $maintenanceState.Hdr.HdrSupported -eq $true -and $maintenanceState.Hdr.HdrActive -eq $true -and
+        $maintenanceState.Hdr.HdrUnsupported -eq $false -and $maintenanceState.RequiresPhysicalReenumeration -eq $false -and
+        $maintenanceState.Stage -eq 'CodeZeroAlreadyHealthy' -and $maintenanceState.Action -eq 'Complete'
+    $stateMatches = $liveVideoReady -and (($live.HdrActiveAndSupported -and $healthyRecord) -or ($live.HdrUnsupportedAndInactive -and $gateIsSafe))
+    $detail = if ($stateMatches) { "maintenance stage '$($maintenanceState.Stage)' matches the current XDR readback" }
+        else { "maintenance stage '$($maintenanceState.Stage)' does not describe a verified current healthy pipeline or an evidenced safe hold" }
+    $results.Add((New-GuardResult -Name "runtime:maintenance-matches-current-xdr" -Passed $stateMatches -Detail $detail -Data @{ Maintenance=$maintenanceState; Current=$live })) | Out-Null
 }
 else {
-    $results.Add((New-GuardResult -Name "runtime:physical-or-restart-gate-preserves-5k60" -Passed $false -Detail "maintenance state missing" -Data @{ Path = $maintenanceStatePath })) | Out-Null
+    $results.Add((New-GuardResult -Name "runtime:maintenance-matches-current-xdr" -Passed $false -Detail "maintenance state missing" -Data @{ Path = $maintenanceStatePath })) | Out-Null
 }
 
-$brightnessWorkersReady = [bool]($managerPid.Running -and $mirrorPid.Running -and $bridgePid.Running)
 $results.Add((New-GuardResult -Name "runtime:brightness-workers-running" -Passed $brightnessWorkersReady -Detail "manager, mirror, and brightness bridge PID files point to live processes" -Data @{
     Manager = $managerPid
     SystemBrightnessMirror = $mirrorPid
     BrightnessKeyBridge = $bridgePid
 })) | Out-Null
 
-if ($observerSnapshot) {
-    $snapshot = $observerSnapshot.Event.Data
-    $observerControllerReady = [bool](
-        $snapshot.Controller.Manager.Running -and
-        $snapshot.Controller.SystemBrightnessMirror.Running -and
-        $snapshot.Controller.BrightnessKeyBridge.Running
-    )
-    $controllerReady = [bool]($observerControllerReady -or $brightnessWorkersReady)
-    $observerShowsStableHold = [bool](
-        $snapshot.Resolution.Current5K -and
-        $snapshot.Resolution.FiveK60Enumerated -and
-        $snapshot.Hdr.HdrUnsupported -and
-        -not $snapshot.Hdr.HdrActive -and
-        $controllerReady
-    )
-    $observerDetail = if ($observerControllerReady) {
-        "latest observer snapshot confirms stable 5K60/brightness during HDR gate hold"
-    }
-    elseif ($brightnessWorkersReady) {
-        "latest observer snapshot confirms stable 5K60/HDR gate hold; current PID files confirm brightness workers recovered after the snapshot"
-    }
-    else {
-        "latest observer snapshot did not confirm brightness worker readiness"
-    }
-    $results.Add((New-GuardResult -Name "runtime:latest-observer-stable-hold" -Passed $observerShowsStableHold -Detail $observerDetail -Data @{
-        Observer = $observerSnapshot
-        CurrentPidState = @{
-            Manager = $managerPid
-            SystemBrightnessMirror = $mirrorPid
-            BrightnessKeyBridge = $bridgePid
-        }
-    })) | Out-Null
-}
-else {
-    $results.Add((New-GuardResult -Name "runtime:latest-observer-stable-hold" -Passed $false -Detail "no observer snapshot found" -Data @{ ReportsRoot = $reportsRoot })) | Out-Null
-}
+$healthy = $liveVideoReady -and $live.HdrActiveAndSupported -and $brightnessWorkersReady
+$holding = $liveVideoReady -and $live.HdrUnsupportedAndInactive -and $gateIsSafe -and $brightnessWorkersReady
+$liveDetail = if ($healthy) { "verified current 5K60, HDR active and HID brightness $($live.Brightness)%" }
+    elseif ($holding) { "verified current 5K60 and HID brightness $($live.Brightness)% while waiting for HDR support" }
+    elseif ($live.Error) { $live.Error }
+    else { "live XDR mode, HDR capability, worker state or hold evidence did not validate (mode=$($live.Mode))" }
+$results.Add((New-GuardResult -Name "runtime:current-xdr-output-and-brightness" -Passed ($healthy -or $holding) -Detail $liveDetail -Data $live)) | Out-Null
 
 $resultArray = @()
 foreach ($result in $results) {

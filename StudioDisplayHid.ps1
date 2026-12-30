@@ -650,6 +650,913 @@ function Invoke-StudioDisplayHidOperation {
     }
 }
 
+function Initialize-StudioDisplayHdrSdrNative {
+    if ("StudioDisplayHdrSdrNative" -as [type]) {
+        return
+    }
+
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using Microsoft.Win32;
+
+public static class StudioDisplayHdrSdrNative
+{
+    private const uint AllPaths = 1;
+    private const uint ActivePaths = 2;
+    private const uint PathActive = 1;
+    private const uint UseSuppliedDisplayConfig = 0x20;
+    private const uint ValidateDisplayConfig = 0x40;
+    private const uint ApplyDisplayConfig = 0x80;
+    private const uint AllowDisplayConfigModeChanges = 0x400;
+    private const uint InvalidModeIndex = uint.MaxValue;
+    private const uint IdentityRotation = 1;
+    private const uint PreferredScaling = 128;
+    private const uint ForcedAvailability = 0x1C; // DISPLAYCONFIG_TARGET_FORCED_AVAILABILITY_*
+    private const uint GetSourceName = 1;
+    private const uint GetTargetName = 2;
+    private const uint GetSdrWhiteLevel = 11;
+    private const uint GetAdvancedColorInfo2 = 15;
+    // Windows has a public getter but no documented setter for SDR reference white.
+    private const uint SetSdrWhiteLevel = 0xFFFFFFEE;
+    private const uint ActiveHdrMode = 2;
+    private const int Busy = 170;
+    private const int DeviceNotConnected = 1167;
+    private const int Retry = 1237;
+    private const int InsufficientBuffer = 122;
+    private const uint MinRawLevel = 1000; // 80 nits
+    private const uint RawPerPercent = 50; // 4 nits per Windows slider point
+    private const ushort XdrManufacturer = 0x1006;
+    private const ushort XdrProduct = 0xAE3A;
+    private const string WriteMutexName = "StudioDisplayHdrSdrWhiteWrite";
+    private const string XdrUsbId = @"USB\VID_05AC&PID_1116";
+    private const uint PresentUsbEnumerator = 0x101; // CM_GETIDLIST_FILTER_PRESENT | FILTER_ENUMERATOR
+    private const uint ConfigBufferSmall = 0x1A;
+
+    [DllImport("user32.dll")]
+    private static extern int GetDisplayConfigBufferSizes(uint flags, out uint pathCount, out uint modeCount);
+
+    [DllImport("user32.dll")]
+    private static extern int QueryDisplayConfig(
+        uint flags, ref uint pathCount, [Out] DisplayPath[] paths,
+        ref uint modeCount, [Out] DisplayMode[] modes, IntPtr topology);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int SetDisplayConfig(
+        uint pathCount, [In] DisplayPath[] paths, uint modeCount, IntPtr modes, uint flags);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int DisplayConfigGetDeviceInfo(ref TargetName packet);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int DisplayConfigGetDeviceInfo(ref SourceName packet);
+
+    [DllImport("cfgmgr32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern uint CM_Get_Device_ID_List_SizeW(out uint length, string filter, uint flags);
+
+    [DllImport("cfgmgr32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern uint CM_Get_Device_ID_ListW(string filter, [Out] char[] buffer, uint length, uint flags);
+
+    [DllImport("setupapi.dll", SetLastError = true)]
+    private static extern IntPtr SetupDiCreateDeviceInfoList(IntPtr classGuid, IntPtr parent);
+
+    [DllImport("setupapi.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetupDiOpenDeviceInterfaceW(IntPtr devices, string devicePath,
+        uint openFlags, ref MonitorDeviceInterface deviceInterface);
+
+    [DllImport("setupapi.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetupDiGetDeviceInterfaceDetailW(IntPtr devices, ref MonitorDeviceInterface deviceInterface,
+        IntPtr detail, uint detailSize, out uint requiredSize, ref MonitorDeviceInfo deviceInfo);
+
+    [DllImport("setupapi.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetupDiGetDeviceInstanceIdW(IntPtr devices, ref MonitorDeviceInfo deviceInfo,
+        StringBuilder instanceId, uint instanceIdSize, out uint requiredSize);
+
+    [DllImport("setupapi.dll")]
+    private static extern bool SetupDiDestroyDeviceInfoList(IntPtr devices);
+
+    [DllImport("user32.dll")]
+    private static extern int DisplayConfigGetDeviceInfo(ref AdvancedColorInfo packet);
+
+    [DllImport("user32.dll")]
+    private static extern int DisplayConfigGetDeviceInfo(ref SdrWhiteLevel packet);
+
+    [DllImport("user32.dll")]
+    private static extern int DisplayConfigSetDeviceInfo(ref SdrWhiteLevelWrite packet);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorDeviceInterface
+    {
+        public uint Size;
+        public Guid InterfaceClass;
+        public uint Flags;
+        public IntPtr Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorDeviceInfo
+    {
+        public uint Size;
+        public Guid DeviceClass;
+        public uint DeviceInstance;
+        public IntPtr Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Luid
+    {
+        public uint LowPart;
+        public int HighPart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Target
+    {
+        public Luid Adapter;
+        public uint Id;
+    }
+
+    // DISPLAYCONFIG_PATH_INFO's 20-byte source precedes its target info.
+    [StructLayout(LayoutKind.Explicit, Size = 72)]
+    private struct DisplayPath
+    {
+        [FieldOffset(0)]
+        public Target Source;
+        [FieldOffset(12)]
+        public uint SourceModeIndex;
+        [FieldOffset(20)]
+        public Target Target;
+        [FieldOffset(32)]
+        public uint TargetModeIndex;
+        [FieldOffset(36)]
+        public int OutputTechnology;
+        [FieldOffset(40)]
+        public uint Rotation;
+        [FieldOffset(44)]
+        public uint Scaling;
+        [FieldOffset(60)]
+        public uint TargetAvailable;
+        [FieldOffset(64)]
+        public uint TargetStatus;
+        [FieldOffset(68)]
+        public uint Flags;
+    }
+
+    // QueryDisplayConfig also requires mode buffers. The brightness route does not use them.
+    [StructLayout(LayoutKind.Explicit, Size = 64)]
+    private struct DisplayMode
+    {
+        [FieldOffset(0)]
+        public uint InfoType;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DeviceInfoHeader
+    {
+        public uint Type;
+        public uint Size;
+        public Luid Adapter;
+        public uint Id;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SourceName
+    {
+        public DeviceInfoHeader Header;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string GdiDeviceName;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct TargetName
+    {
+        public DeviceInfoHeader Header;
+        public uint Flags;
+        public int OutputTechnology;
+        public ushort EdidManufacturer;
+        public ushort EdidProduct;
+        public uint ConnectorInstance;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+        public string FriendlyName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string DevicePath;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AdvancedColorInfo
+    {
+        public DeviceInfoHeader Header;
+        public uint Flags;
+        public uint ColorEncoding;
+        public uint BitsPerChannel;
+        public uint ActiveMode;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SdrWhiteLevel
+    {
+        public DeviceInfoHeader Header;
+        public uint Value;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SdrWhiteLevelWrite
+    {
+        public DeviceInfoHeader Header;
+        public uint Value;
+        public byte FinalValue;
+    }
+
+    public sealed class Brightness
+    {
+        public int Percent { get; private set; }
+        public uint RawLevel { get; private set; }
+        public string AdapterId { get; private set; }
+        public uint TargetId { get; private set; }
+
+        internal Brightness(int percent, uint rawLevel, string adapterId, uint targetId)
+        {
+            Percent = percent;
+            RawLevel = rawLevel;
+            AdapterId = adapterId;
+            TargetId = targetId;
+        }
+    }
+
+    public sealed class ConnectionSnapshot
+    {
+        public bool Known { get; internal set; }
+        public bool StudioActive { get; internal set; }
+        public bool StudioAvailable { get; internal set; }
+        public bool InternalActive { get; internal set; }
+        public bool ExternalOnly { get; internal set; }
+        public bool CanSwitch { get; internal set; }
+        public bool? UsbPresent { get; internal set; }
+        public int AvailableInternalTargetCount { get; internal set; }
+        public string InternalTargetKey { get; internal set; }
+        public bool ExtendedToInternal { get; internal set; }
+        public int ActiveAvailableTargetCount { get; internal set; }
+        public string StudioTargetKey { get; internal set; }
+        public string StudioSourceName { get; internal set; }
+        public string StudioMonitorDevicePath { get; internal set; }
+        public string Signature { get; internal set; }
+        public int CcdStatus { get; internal set; }
+        public uint UsbStatus { get; internal set; }
+    }
+
+    private sealed class AvailableTarget
+    {
+        public bool IsStudio;
+        public bool IsInternal;
+        public bool IsActive;
+        public Target Source;
+        public List<DisplayPath> CandidatePaths;
+        public string MonitorDevicePath;
+    }
+
+    private static DeviceInfoHeader NewHeader(uint type, int size, Target target)
+    {
+        return new DeviceInfoHeader {
+            Type = type, Size = (uint)size, Adapter = target.Adapter, Id = target.Id
+        };
+    }
+
+    private static string TargetKey(Target target)
+    {
+        return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            "{0:X8}:{1:X8}:{2}", target.Adapter.HighPart, target.Adapter.LowPart, target.Id);
+    }
+
+    private static bool IsInternalOutput(int technology)
+    {
+        // LVDS, embedded DisplayPort, embedded UDI and the generic internal flag.
+        return technology == 6 || technology == 11 || technology == 13 || technology == int.MinValue;
+    }
+
+    private static bool? ReadXdrUsbPresence(out uint result)
+    {
+        result = ConfigBufferSmall;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            uint length;
+            result = CM_Get_Device_ID_List_SizeW(out length, "USB", PresentUsbEnumerator);
+            if (result != 0) return null;
+            if (length <= 1) return false;
+            char[] buffer = new char[length];
+            result = CM_Get_Device_ID_ListW("USB", buffer, length, PresentUsbEnumerator);
+            if (result == ConfigBufferSmall) continue;
+            if (result != 0) return null;
+
+            // The API returns MULTI_SZ, including embedded NULs separating device IDs.
+            int start = 0;
+            while (start < buffer.Length && buffer[start] != '\0')
+            {
+                int end = Array.IndexOf(buffer, '\0', start);
+                if (end < 0) break;
+                int suffix = start + XdrUsbId.Length;
+                if (end > suffix && (buffer[suffix] == '\\' || buffer[suffix] == '&') &&
+                    string.Compare(new string(buffer, start, XdrUsbId.Length), XdrUsbId,
+                        StringComparison.OrdinalIgnoreCase) == 0)
+                {
+                    return true;
+                }
+                start = end + 1;
+            }
+            return false;
+        }
+        return null;
+    }
+
+    private static DisplayPath[] QueryPaths(uint flags, out uint pathCount, out int result)
+    {
+        pathCount = 0;
+        result = InsufficientBuffer;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            uint modeCount;
+            result = GetDisplayConfigBufferSizes(flags, out pathCount, out modeCount);
+            if (result != 0) return null;
+            if (pathCount == 0) return new DisplayPath[0];
+            DisplayPath[] paths = new DisplayPath[pathCount];
+            DisplayMode[] modes = new DisplayMode[Math.Max(1u, modeCount)];
+            result = QueryDisplayConfig(flags, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+            if (result != InsufficientBuffer) return result == 0 ? paths : null;
+        }
+        return null;
+    }
+
+    public static ConnectionSnapshot GetConnection()
+    {
+        Dictionary<string, AvailableTarget> targets;
+        ConnectionSnapshot snapshot = ReadConnection(out targets);
+        uint usbResult;
+        snapshot.UsbPresent = ReadXdrUsbPresence(out usbResult);
+        snapshot.UsbStatus = usbResult;
+        return snapshot;
+    }
+
+    public static string ResolveMonitorInstanceId(string devicePath)
+    {
+        IntPtr devices = SetupDiCreateDeviceInfoList(IntPtr.Zero, IntPtr.Zero);
+        if (devices == new IntPtr(-1)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        try
+        {
+            MonitorDeviceInterface deviceInterface = new MonitorDeviceInterface {
+                Size = (uint)Marshal.SizeOf(typeof(MonitorDeviceInterface))
+            };
+            if (!SetupDiOpenDeviceInterfaceW(devices, devicePath, 0, ref deviceInterface))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+
+            MonitorDeviceInfo deviceInfo = new MonitorDeviceInfo {
+                Size = (uint)Marshal.SizeOf(typeof(MonitorDeviceInfo))
+            };
+            // SetupAPI fills the devnode information in a size-only interface-detail query.
+            uint required;
+            if (!SetupDiGetDeviceInterfaceDetailW(devices, ref deviceInterface, IntPtr.Zero, 0, out required, ref deviceInfo))
+            {
+                int error = Marshal.GetLastWin32Error();
+                if (error != InsufficientBuffer) throw new Win32Exception(error);
+            }
+
+            StringBuilder instanceId = new StringBuilder(256);
+            if (!SetupDiGetDeviceInstanceIdW(devices, ref deviceInfo, instanceId, (uint)instanceId.Capacity, out required))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            return instanceId.ToString();
+        }
+        finally { SetupDiDestroyDeviceInfoList(devices); }
+    }
+
+    private static ConnectionSnapshot ReadConnection(out Dictionary<string, AvailableTarget> targets)
+    {
+        ConnectionSnapshot snapshot = new ConnectionSnapshot();
+        targets = new Dictionary<string, AvailableTarget>(StringComparer.Ordinal);
+        int result;
+        uint pathCount;
+        DisplayPath[] paths = QueryPaths(AllPaths, out pathCount, out result);
+        snapshot.CcdStatus = result;
+        if (paths == null) return snapshot;
+
+        for (int index = 0; index < pathCount; index++)
+        {
+            DisplayPath path = paths[index];
+            // Removal is asynchronous. A path may still be active after availability drops.
+            // Ignore force-projected targets, which do not establish physical presence.
+            if (path.TargetAvailable == 0 || (path.TargetStatus & ForcedAvailability) != 0) continue;
+            string key = TargetKey(path.Target);
+            AvailableTarget target;
+            if (!targets.TryGetValue(key, out target))
+            {
+                TargetName name = new TargetName {
+                    Header = NewHeader(GetTargetName, Marshal.SizeOf(typeof(TargetName)), path.Target)
+                };
+                result = DisplayConfigGetDeviceInfo(ref name);
+                if (result != 0)
+                {
+                    snapshot.CcdStatus = result;
+                    return snapshot;
+                }
+                target = new AvailableTarget {
+                    IsStudio = IsStudioDisplayXdr(name),
+                    IsInternal = IsInternalOutput(name.OutputTechnology) || IsInternalOutput(path.OutputTechnology),
+                    MonitorDevicePath = name.DevicePath
+                };
+                if (target.IsStudio || target.IsInternal) target.CandidatePaths = new List<DisplayPath>();
+                targets.Add(key, target);
+            }
+            if (target.CandidatePaths != null) target.CandidatePaths.Add(path);
+            if ((path.Flags & PathActive) != 0)
+            {
+                target.IsActive = true;
+                target.Source = path.Source;
+            }
+        }
+
+        int studioTargets = 0;
+        int nonStudioExternalTargets = 0;
+        AvailableTarget uniqueStudio = null;
+        List<string> signature = new List<string>();
+        foreach (KeyValuePair<string, AvailableTarget> item in targets)
+        {
+            AvailableTarget target = item.Value;
+            if (target.IsStudio)
+            {
+                studioTargets++;
+                snapshot.StudioAvailable = true;
+                snapshot.StudioActive |= target.IsActive;
+                snapshot.StudioTargetKey = item.Key;
+                uniqueStudio = target;
+                signature.Add("XDR=" + item.Key + (target.IsActive ? ":active" : ":available"));
+            }
+            else
+            {
+                if (!target.IsInternal)
+                {
+                    nonStudioExternalTargets++;
+                    signature.Add("external=" + item.Key + (target.IsActive ? ":active" : ":available"));
+                }
+                else
+                {
+                    snapshot.AvailableInternalTargetCount++;
+                    snapshot.InternalTargetKey = item.Key;
+                    if (target.IsActive) signature.Add("internal=" + item.Key);
+                }
+            }
+            if (target.IsActive)
+            {
+                snapshot.ActiveAvailableTargetCount++;
+                snapshot.InternalActive |= target.IsInternal;
+            }
+        }
+        snapshot.Known = true;
+        snapshot.ExternalOnly = studioTargets == 1 && snapshot.StudioActive && snapshot.ActiveAvailableTargetCount == 1;
+        snapshot.CanSwitch = studioTargets == 1 && nonStudioExternalTargets == 0;
+        if (studioTargets != 1) snapshot.StudioTargetKey = null;
+        if (snapshot.AvailableInternalTargetCount != 1) snapshot.InternalTargetKey = null;
+        if (studioTargets == 1) snapshot.StudioMonitorDevicePath = uniqueStudio.MonitorDevicePath;
+        if (studioTargets == 1 && uniqueStudio.IsActive)
+        {
+            if (snapshot.InternalTargetKey != null && snapshot.ActiveAvailableTargetCount == 2)
+            {
+                AvailableTarget panel = targets[snapshot.InternalTargetKey];
+                snapshot.ExtendedToInternal = panel.IsActive && !panel.Source.Equals(uniqueStudio.Source);
+            }
+            SourceName source = new SourceName {
+                Header = NewHeader(GetSourceName, Marshal.SizeOf(typeof(SourceName)), uniqueStudio.Source)
+            };
+            if (DisplayConfigGetDeviceInfo(ref source) == 0) snapshot.StudioSourceName = source.GdiDeviceName;
+        }
+        signature.Sort(StringComparer.Ordinal);
+        snapshot.Signature = signature.Count == 0 ? "no-available-active-display" : string.Join("|", signature.ToArray());
+        return snapshot;
+    }
+
+    private static int CheckExternalTarget(ConnectionSnapshot snapshot, string expectedKey)
+    {
+        if (!snapshot.Known) return snapshot.CcdStatus;
+        if (!string.Equals(snapshot.StudioTargetKey, expectedKey, StringComparison.Ordinal))
+            return DeviceNotConnected;
+        return snapshot.CanSwitch ? 0 : Busy;
+    }
+
+    private static DisplayPath PathWithPreferredModes(DisplayPath candidate)
+    {
+        // Supply only this path and let Windows select its modes. Zero refresh and
+        // scan-line ordering request the most suitable refresh rate.
+        return new DisplayPath {
+            Source = candidate.Source,
+            SourceModeIndex = InvalidModeIndex,
+            Target = candidate.Target,
+            TargetModeIndex = InvalidModeIndex,
+            OutputTechnology = candidate.OutputTechnology,
+            Rotation = (candidate.Flags & PathActive) != 0 ? candidate.Rotation : IdentityRotation,
+            Scaling = PreferredScaling,
+            TargetAvailable = candidate.TargetAvailable,
+            Flags = PathActive
+        };
+    }
+
+    private static int ConfigureExternalPath(DisplayPath candidate, uint operation)
+    {
+        return SetDisplayConfig(1, new DisplayPath[] { PathWithPreferredModes(candidate) }, 0, IntPtr.Zero,
+            UseSuppliedDisplayConfig | AllowDisplayConfigModeChanges | operation);
+    }
+
+    public static int SetExternalOnlyByTarget(string expectedKey, bool validateOnly)
+    {
+        return SetExternalOnlyByTarget(expectedKey, validateOnly, false);
+    }
+
+    public static int SetExternalOnlyByTarget(string expectedKey, bool validateOnly, bool forceApply)
+    {
+        if (string.IsNullOrEmpty(expectedKey)) return DeviceNotConnected;
+        Dictionary<string, AvailableTarget> targets;
+        ConnectionSnapshot snapshot = ReadConnection(out targets);
+        int result = CheckExternalTarget(snapshot, expectedKey);
+        if (result != 0 || (!validateOnly && snapshot.ExternalOnly)) return result;
+
+        // QueryDisplayConfig orders active paths first, followed by inactive alternatives.
+        foreach (DisplayPath candidate in targets[expectedKey].CandidatePaths)
+        {
+            result = ConfigureExternalPath(candidate, ValidateDisplayConfig);
+            if (result != 0) continue;
+            if (validateOnly) return 0;
+
+            // The cable, active desktop, and competing targets can change during validation.
+            snapshot = ReadConnection(out targets);
+            result = CheckExternalTarget(snapshot, expectedKey);
+            if (result != 0 || snapshot.ExternalOnly) return result;
+            foreach (DisplayPath current in targets[expectedKey].CandidatePaths)
+            {
+                if (current.Source.Equals(candidate.Source))
+                    // If a hybrid GPU keeps restoring clone mode after an accepted request,
+                    // force the driver to apply this same scoped path (SDC_NO_OPTIMIZATION).
+                    return ConfigureExternalPath(current, ApplyDisplayConfig | (forceApply ? 0x100u : 0u));
+            }
+            return Retry;
+        }
+        return result;
+    }
+
+    public static int SetXdrExtendedByTargets(string xdrKey, string internalKey, bool validateOnly)
+    {
+        if (string.IsNullOrEmpty(xdrKey) || string.IsNullOrEmpty(internalKey)) return DeviceNotConnected;
+        Dictionary<string, AvailableTarget> targets;
+        ConnectionSnapshot snapshot = ReadConnection(out targets);
+        int result = CheckExternalTarget(snapshot, xdrKey);
+        if (result != 0) return result;
+        if (!snapshot.ExternalOnly || snapshot.InternalTargetKey != internalKey) return Busy;
+
+        // Keep the desktop source of the active external display. A different source
+        // for the panel creates an extended desktop; a shared source would clone it.
+        DisplayPath xdrPath = targets[xdrKey].CandidatePaths.Find(p => (p.Flags & PathActive) != 0);
+        if ((xdrPath.Flags & PathActive) == 0) return Retry;
+        int lastError = DeviceNotConnected;
+        foreach (DisplayPath panelPath in targets[internalKey].CandidatePaths)
+        {
+            if (panelPath.Source.Equals(xdrPath.Source)) continue;
+            DisplayPath[] desired = { PathWithPreferredModes(xdrPath), PathWithPreferredModes(panelPath) };
+            lastError = SetDisplayConfig(2, desired, 0, IntPtr.Zero,
+                UseSuppliedDisplayConfig | AllowDisplayConfigModeChanges | ValidateDisplayConfig);
+            if (lastError != 0) continue;
+            if (validateOnly) return 0;
+
+            Dictionary<string, AvailableTarget> current;
+            snapshot = ReadConnection(out current);
+            result = CheckExternalTarget(snapshot, xdrKey);
+            if (result != 0) return result;
+            if (!snapshot.ExternalOnly || snapshot.InternalTargetKey != internalKey ||
+                !current[xdrKey].Source.Equals(xdrPath.Source) ||
+                !current[internalKey].CandidatePaths.Exists(p => p.Source.Equals(panelPath.Source))) return Retry;
+            return SetDisplayConfig(2, desired, 0, IntPtr.Zero,
+                UseSuppliedDisplayConfig | AllowDisplayConfigModeChanges | ApplyDisplayConfig);
+        }
+        return lastError;
+    }
+
+    private static void RequireSuccess(int result, string operation)
+    {
+        if (result != 0)
+        {
+            throw new Win32Exception(result, string.Format("{0} failed (Win32 {1}).", operation, result));
+        }
+    }
+
+    private static bool HasXdrOverride(string instance)
+    {
+        // The manager's Boot Camp-style monitor INF can expose this panel as MS_0001.
+        // Confirm that exact instance still has the APPAE3A base EDID before targeting it.
+        if (string.IsNullOrEmpty(instance) || instance.IndexOf('\\') >= 0)
+        {
+            return false;
+        }
+
+        string keyPath = @"SYSTEM\CurrentControlSet\Enum\DISPLAY\MS_0001\" + instance + @"\Device Parameters\EDID_OVERRIDE";
+        using (RegistryKey key = Registry.LocalMachine.OpenSubKey(keyPath))
+        {
+            byte[] edid = key == null ? null : key.GetValue("0") as byte[];
+            if (edid == null || edid.Length != 128 ||
+                edid[0] != 0 || edid[7] != 0 ||
+                edid[8] != 0x06 || edid[9] != 0x10 ||
+                edid[10] != 0x3A || edid[11] != 0xAE)
+            {
+                return false;
+            }
+
+            int sum = 0;
+            for (int index = 0; index < edid.Length; index++)
+            {
+                if (index >= 1 && index <= 6 && edid[index] != 0xFF)
+                {
+                    return false;
+                }
+                sum += edid[index];
+            }
+            return (sum & 0xFF) == 0;
+        }
+    }
+
+    private static bool IsStudioDisplayXdr(TargetName name)
+    {
+        string[] pathParts = (name.DevicePath ?? "").Split('#');
+        if (pathParts.Length < 3 || !string.Equals(pathParts[0], @"\\?\DISPLAY", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (string.Equals(pathParts[1], "APPAE3A", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!string.Equals(pathParts[1], "MS_0001", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        bool edidIdsValid = (name.Flags & 4) != 0;
+        return (edidIdsValid && name.EdidManufacturer == XdrManufacturer && name.EdidProduct == XdrProduct)
+            || HasXdrOverride(pathParts[2]);
+    }
+
+    private static bool IsHdrActive(Target target)
+    {
+        AdvancedColorInfo color = new AdvancedColorInfo {
+            Header = NewHeader(GetAdvancedColorInfo2, Marshal.SizeOf(typeof(AdvancedColorInfo)), target)
+        };
+        RequireSuccess(DisplayConfigGetDeviceInfo(ref color), "Reading Studio Display XDR active color mode");
+        return color.ActiveMode == ActiveHdrMode;
+    }
+
+    private static Target? FindHdrTarget()
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            uint pathCount, modeCount;
+            RequireSuccess(GetDisplayConfigBufferSizes(ActivePaths, out pathCount, out modeCount), "Enumerating active displays");
+            if (pathCount == 0)
+            {
+                return null;
+            }
+
+            DisplayPath[] paths = new DisplayPath[pathCount];
+            DisplayMode[] modes = new DisplayMode[Math.Max(1u, modeCount)];
+            int result = QueryDisplayConfig(ActivePaths, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+            if (result == InsufficientBuffer)
+            {
+                continue;
+            }
+            RequireSuccess(result, "Querying active displays");
+
+            Target? selected = null;
+            for (int index = 0; index < pathCount; index++)
+            {
+                Target target = paths[index].Target;
+                TargetName name = new TargetName {
+                    Header = NewHeader(GetTargetName, Marshal.SizeOf(typeof(TargetName)), target)
+                };
+                RequireSuccess(DisplayConfigGetDeviceInfo(ref name), "Reading an active display identity");
+                if (!IsStudioDisplayXdr(name) || !IsHdrActive(target))
+                {
+                    continue;
+                }
+
+                if (selected.HasValue)
+                {
+                    throw new InvalidOperationException("More than one Studio Display XDR has HDR active. Brightness was not changed.");
+                }
+                selected = target;
+            }
+            return selected;
+        }
+        throw new InvalidOperationException("Display topology changed while locating Studio Display XDR. Brightness was not changed.");
+    }
+
+    private static uint ReadRaw(Target target)
+    {
+        SdrWhiteLevel packet = new SdrWhiteLevel {
+            Header = NewHeader(GetSdrWhiteLevel, Marshal.SizeOf(typeof(SdrWhiteLevel)), target)
+        };
+        RequireSuccess(DisplayConfigGetDeviceInfo(ref packet), "Reading Studio Display XDR SDR content brightness");
+        return packet.Value;
+    }
+
+    public static Brightness GetBrightness()
+    {
+        Target? selected = FindHdrTarget();
+        if (!selected.HasValue)
+        {
+            return null;
+        }
+
+        Target target = selected.Value;
+        uint raw = ReadRaw(target);
+        int percent = (int)Math.Round(((double)raw - MinRawLevel) / RawPerPercent, MidpointRounding.AwayFromZero);
+        string adapterId = string.Format("{0:X8}:{1:X8}", target.Adapter.HighPart, target.Adapter.LowPart);
+        return new Brightness(Math.Max(0, Math.Min(100, percent)), raw, adapterId, target.Id);
+    }
+
+    public static void SetBrightness(int percent)
+    {
+        // The screenshot guard takes the same lock across its compare and restore.
+        using (Mutex writeMutex = new Mutex(false, WriteMutexName))
+        {
+            bool ownsMutex = false;
+            try
+            {
+                try { ownsMutex = writeMutex.WaitOne(2000); }
+                catch (AbandonedMutexException) { ownsMutex = true; }
+                if (!ownsMutex)
+                {
+                    throw new TimeoutException("Another Studio Display operation is changing SDR content brightness.");
+                }
+
+                Target? selected = FindHdrTarget();
+                if (!selected.HasValue || !IsHdrActive(selected.Value))
+                {
+                    throw new InvalidOperationException("No Studio Display XDR currently has HDR active.");
+                }
+
+                Target target = selected.Value;
+                uint level = MinRawLevel + (uint)Math.Max(0, Math.Min(100, percent)) * RawPerPercent;
+                SdrWhiteLevelWrite packet = new SdrWhiteLevelWrite {
+                    Header = NewHeader(SetSdrWhiteLevel, Marshal.SizeOf(typeof(SdrWhiteLevelWrite)), target),
+                    Value = level,
+                    FinalValue = 1
+                };
+                RequireSuccess(DisplayConfigSetDeviceInfo(ref packet), "Changing Studio Display XDR SDR content brightness");
+                uint actualLevel = ReadRaw(target);
+                if (actualLevel != level)
+                {
+                    throw new InvalidOperationException(string.Format(
+                        "Windows reported SDR white level {0} after setting {1}.", actualLevel, level));
+                }
+            }
+            finally
+            {
+                if (ownsMutex) writeMutex.ReleaseMutex();
+            }
+        }
+    }
+}
+'@
+}
+
+function Get-StudioDisplayHdrSdrBrightness {
+    Initialize-StudioDisplayHdrSdrNative
+    [StudioDisplayHdrSdrNative]::GetBrightness()
+}
+
+function Get-StudioDisplayConnectionSnapshot {
+    Initialize-StudioDisplayHdrSdrNative
+    [StudioDisplayHdrSdrNative]::GetConnection()
+}
+
+function Resolve-StudioDisplayMonitorInstanceId {
+    param([Parameter(Mandatory = $true)][string]$DevicePath)
+
+    Initialize-StudioDisplayHdrSdrNative
+    [StudioDisplayHdrSdrNative]::ResolveMonitorInstanceId($DevicePath)
+}
+
+function Get-StudioDisplayScopedXdrConnection {
+    param([string]$ExpectedAdapter, [string]$ExpectedTargetKey, [string]$ExpectedMonitorDevicePath)
+
+    $connection = Get-StudioDisplayConnectionSnapshot
+    if (-not ($connection.Known -and $connection.ExternalOnly -and $connection.CanSwitch -and
+              $connection.StudioTargetKey -and $connection.StudioMonitorDevicePath -and $connection.StudioSourceName)) {
+        return
+    }
+    if ($ExpectedAdapter -and ($connection.StudioTargetKey -replace ':\d+$', '') -ne $ExpectedAdapter) { return }
+    if ($ExpectedTargetKey -and $connection.StudioTargetKey -ne $ExpectedTargetKey) { return }
+    if ($ExpectedMonitorDevicePath -and $connection.StudioMonitorDevicePath -ne $ExpectedMonitorDevicePath) { return }
+    $connection
+}
+
+function Get-StudioDisplayPresentXdrMonitorInstance {
+    param([Parameter(Mandatory = $true)][string]$DevicePath)
+
+    $instance = Resolve-StudioDisplayMonitorInstanceId -DevicePath $DevicePath
+    if ($instance -notmatch '^DISPLAY\\(?:APPAE3A|MS_0001)\\[\w&.-]+$') {
+        throw "The verified display interface did not resolve to an XDR monitor instance."
+    }
+    $present = @(Get-PnpDevice -PresentOnly -InstanceId $instance -ErrorAction Stop |
+        Where-Object { $_.Class -eq "Monitor" -and $_.InstanceId -eq $instance })
+    if ($present.Count -ne 1) {
+        throw "SetupAPI's XDR monitor instance is no longer present."
+    }
+    $instance
+}
+
+function Restart-StudioDisplayXdrMonitor {
+    param(
+        [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-fA-F]{8}:[0-9a-fA-F]{8}:\d+$')][string]$ExpectedTargetKey,
+        [Parameter(Mandatory = $true)][string]$ExpectedMonitorDevicePath
+    )
+
+    # The CCD key includes the adapter LUID and target ID. Resolve the monitor from
+    # its CCD interface, then recheck both identifiers after the slower SetupAPI/PnP calls.
+    $scope = @{ ExpectedTargetKey = $ExpectedTargetKey; ExpectedMonitorDevicePath = $ExpectedMonitorDevicePath }
+    if (-not (Get-StudioDisplayScopedXdrConnection @scope)) {
+        throw "The expected XDR monitor is no longer the only active display."
+    }
+    $instance = Get-StudioDisplayPresentXdrMonitorInstance -DevicePath $ExpectedMonitorDevicePath
+    $pnpUtil = Join-Path $env:WINDIR "System32\pnputil.exe"
+    if (-not (Get-StudioDisplayScopedXdrConnection @scope)) {
+        throw "The verified XDR display path changed just before the monitor restart."
+    }
+    $started = Get-Date
+    $output = @(& $pnpUtil /restart-device $instance)
+    $exitCode = $LASTEXITCODE
+    [pscustomobject]@{
+        InstanceId = $instance
+        ExitCode = $exitCode
+        Output = $output
+        StartedAt = $started.ToString("o")
+        FinishedAt = (Get-Date).ToString("o")
+    }
+}
+
+function Get-StudioDisplayScopedXdrColor {
+    param([Parameter(Mandatory = $true)]$Connection)
+
+    $probe = Join-Path $PSScriptRoot "Get-StudioDisplayAdvancedColorState.ps1"
+    $colors = @(& $probe -SkipDxDiagFallback | Where-Object {
+        "$($_.TargetAdapter):$($_.TargetId)" -eq $Connection.StudioTargetKey -and
+        $_.QueryApi -eq "GET_ADVANCED_COLOR_INFO_2" -and $_.QueryError -eq 0
+    })
+    if ($colors.Count -eq 1) { $colors[0] }
+}
+
+function Wait-StudioDisplayScopedXdrTarget {
+    param([Parameter(Mandatory = $true)][string]$ExpectedAdapter, [switch]$WaitForHdrSupport)
+
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $previous = $null
+    $stable = $null
+    do {
+        $stable = $null
+        try {
+            $connection = Get-StudioDisplayScopedXdrConnection -ExpectedAdapter $ExpectedAdapter
+            if ($connection -and $previous -and $connection.StudioTargetKey -eq $previous.StudioTargetKey -and
+                $connection.StudioMonitorDevicePath -eq $previous.StudioMonitorDevicePath) {
+                $stable = $connection
+                if (-not $WaitForHdrSupport -or (Get-StudioDisplayScopedXdrColor -Connection $stable).HighDynamicRangeSupported -eq $true) {
+                    return $stable
+                }
+            }
+            $previous = $connection
+        }
+        catch {
+            # The CCD path can disappear while PnP restarts the monitor.
+            $stable = $null
+            $previous = $null
+        }
+        Start-Sleep -Milliseconds 1000
+    } while ($timer.Elapsed.TotalSeconds -lt 20)
+    $stable
+}
+
+function Set-StudioDisplayExternalOnlyByTarget {
+    param(
+        [Parameter(Mandatory = $true)][string]$ExpectedKey,
+        [switch]$ValidateOnly,
+        [switch]$ForceApply
+    )
+    Initialize-StudioDisplayHdrSdrNative
+    [StudioDisplayHdrSdrNative]::SetExternalOnlyByTarget($ExpectedKey, $ValidateOnly.IsPresent, $ForceApply.IsPresent)
+}
+
+function Set-StudioDisplayHdrSdrBrightness {
+    param([Parameter(Mandatory = $true)][int]$Percent)
+
+    Initialize-StudioDisplayHdrSdrNative
+    [StudioDisplayHdrSdrNative]::SetBrightness($Percent)
+}
+
 if ($PSBoundParameters.ContainsKey("SetPercent")) {
     Set-StudioDisplayBrightnessPercent -Percent $SetPercent
 }
