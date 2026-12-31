@@ -1,5 +1,6 @@
 # Runtime artifacts
 *.log
+*.log.old
 *.pid
 *.zip
 *.tmp

@@ -5,6 +5,10 @@ Display XDR on Windows PCs. The repository folder may still be named
 `StudioDIsplayWithWindows` for compatibility with existing local installs, but
 the public app name is `Studio Display XDR Win Controller`.
 
+So far it has been tested on one computer, with a Studio Display XDR. Studio
+Display and Studio Display XDR are Apple products. This tool is not affiliated
+with Apple.
+
 This project packages the setup work in this folder into a reusable toolset:
 
 - a tray app for external-display brightness and hot-plug display repair
@@ -36,8 +40,9 @@ This project packages the setup work in this folder into a reusable toolset:
 ## Requirements
 
 - Windows 11
-- Apple Studio Display or Studio Display XDR connected over Thunderbolt, USB4,
-  or Thunderbolt 5
+- Apple Studio Display XDR connected over Thunderbolt, USB4, or Thunderbolt 5.
+  The panel does not find an older Studio Display; only `F14`, `F15`, and the
+  scripts set its brightness
 - For Studio Display XDR 5K 120Hz, the Windows host, cable, GPU routing, and
   drivers must expose `5120x2880@120` as an available display mode
 - PowerShell 5.1 or later
@@ -87,7 +92,8 @@ icon with the right mouse button and open `More`.
 
 In Settings, open `Apps` > `Installed apps`, find Dropline, and choose
 `Uninstall`. That stops the controller and deletes its files, its settings, the
-reports of its repairs, its task, and its entries in Windows. If a repair has
+reports of its repairs, its task, and its entries in Windows. Notifications of
+`OSDTpDetect.exe` that it has switched off come back. If a repair has
 installed the monitor driver, you are asked whether that should go, too, together
 with its certificate; without it, Windows may no longer offer 5K60. An `EDID_OVERRIDE` that you have written
 yourself with `Apply-StudioDisplayEdidOverride.ps1` stays; `-Rollback` removes it.
@@ -199,7 +205,8 @@ monitor driver and its certificate go, too; without it, they stay.
 - `Invoke-StudioDisplayAutoRepair.ps1`
   Runs that repair for the elevated scheduled task and records the result. With
   `-ValidateOnly` it only checks the display. It returns `0` only when 5K60 is
-  current and listed, HDR is active, and the brightness can be read.
+  current and listed, HDR is active or you have switched it off, and the
+  brightness can be read.
 - `Test-StudioDisplayHotplugAutomation.ps1`
   Checks on this PC whether the controller can do its work: tray, workers,
   repair task, script files, and the display itself. It changes nothing and
@@ -247,6 +254,9 @@ monitor driver and its certificate go, too; without it, they stay.
   Builds the setup program and a clean ZIP with the scripts under `dist\`.
 - `Build-Setup.ps1`
   Builds only the setup program, with the C# compiler that Windows brings along.
+- `design`
+  The specification and the translations of the interface, and the poster, ads,
+  and icons under its short name Dropline. It is not in the release ZIP.
 
 ## Installation Notes
 
@@ -340,12 +350,12 @@ XDR is connected again.
 
 **Automatic repair.** The tray checks the display after it starts, after the XDR
 was connected again, after the PC woke up, and after the layout changed.
-Switching the layout and switching HDR on are quick and need no black screen. If
-5K60 is missing or Windows reports no HDR support, a scheduled task with
-administrator rights repairs the connection. The screen then turns black for a
-while. A notice says so before, and another one tells how it ended. Devices at the USB ports of the display
-are disconnected for that time, too, so do not copy files to a drive there while
-5K60 or HDR is missing.
+Switching the layout and switching HDR on take a few seconds; the screen flickers
+or goes black for a moment. If 5K60 is missing or Windows reports no HDR support,
+a scheduled task with administrator rights repairs the connection. The screen then
+turns black a few times. A notice says so before, and another one tells how it
+ended. Devices at the USB ports of the display are disconnected for that time,
+too, so do not copy files to a drive there while 5K60 or HDR is missing.
 
 The tray limits itself. It repairs nothing while the screen is off, waits when
 Windows gives no clear answer, stops after a few tries on the same connection,
@@ -360,8 +370,9 @@ Windows. The switch in the first row of the panel turns automatic repair off.
 **Repair by hand.** `Repair` in the panel or in the menu asks first and says what
 will happen. If nothing is missing, it says so. Windows then asks for
 administrator rights, unless the tray already has them. A window shows the
-current step, the completed ones, and the log. It can be minimised or closed: the
-repair goes on, and a notice tells how it ended. It can also end the repair, which writes back what was changed; with a dark
+current step and the completed ones, and opens the log. It can be minimised or
+closed: the repair goes on, and a notice tells how it ended. It can also end the
+repair, which writes back what was changed; with a dark
 screen, hold the space bar for two seconds. The reports are in the `reports`
 folder of the installation.
 
@@ -607,7 +618,7 @@ excluded from version control and the release bundle.
 ## License
 
 This project is released under the MIT License. See [LICENSE](LICENSE). The fonts
-in `fonts` are under the SIL Open Font License. See [OFL.txt](fonts/OFL.txt).
+are under the SIL Open Font License. See [OFL.txt](fonts/OFL.txt).
 
 ## Sources
 

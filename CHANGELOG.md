@@ -7,7 +7,9 @@
   among its installed apps, and `Uninstall` there removes all of it: the files,
   the settings, the task, its entries in Windows, and, if you want, the monitor
   driver that a repair has installed.
-- A new panel replaces the tray's menu and its message boxes. It shows computer,
+- Every window can be seen coming and going, unless Windows is set to show no
+  animations.
+- A new panel replaces the tray's long menu and its message boxes. It shows computer,
   cable, picture, HDR, and brightness keys as one line, where that line is broken,
   what to do about it, and whose turn it is. Click the icon to open it. It follows
   the colours, the contrast, the text size, and the motion settings of Windows.
@@ -175,7 +177,7 @@
 - A repair task that the user disabled stays disabled.
 - The one-click repair no longer starts a second repair if the automatic one
   began while its question was open.
-- The details window and the tray show the same texts and progress.
+
 - `Refresh-StudioDisplayXdrLink.ps1` never sends the graphics reset hotkey and
   never opens the Windows projection window. Its options `-SkipGraphicsHotkey`,
   `-AllowGraphicsHotkey` and `-AllowDisplaySwitchRefresh` are gone, and so is

@@ -15,6 +15,7 @@ using System.Windows.Forms;
 static class StudioDisplaySetup {
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int process);
     [DllImport("kernel32.dll")] static extern bool SetDefaultDllDirectories(int flags);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(int action, int parameter, out bool value, int change);
 
 
     const string Script = "StudioDisplaySetup.ps1";
@@ -86,9 +87,21 @@ static class StudioDisplaySetup {
         label.Location = new Point(28, 18);
         form.Controls.Add(label);
         form.ClientSize = new Size(label.PreferredWidth + 56, label.PreferredHeight + 36);
+        form.Opacity = 0;
         form.Show();
-        form.Refresh();
+        Fade(form, true);
         return form;
+    }
+
+    // Like every window of the controller it can be seen coming and going, unless Windows is set to show no animations.
+    static void Fade(Form form, bool comes) {
+        bool moves;
+        const int animations = 0x1042; // SPI_GETCLIENTAREAANIMATION
+        if (!SystemParametersInfo(animations, 0, out moves, 0) || moves) {
+            for (int step = 1; step < 10; step++) { form.Opacity = (comes ? step : 10 - step) / 10.0; form.Refresh(); Thread.Sleep(15); }
+        }
+        form.Opacity = comes ? 1 : 0;
+        form.Refresh();
     }
 
     static void Unpack(string folder) {
@@ -127,6 +140,7 @@ static class StudioDisplaySetup {
             Application.DoEvents();
             Thread.Sleep(30);
         }
+        Fade(note, false);
         note.Close();
     }
 

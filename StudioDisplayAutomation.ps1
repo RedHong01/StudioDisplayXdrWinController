@@ -1033,8 +1033,6 @@ function Start-StudioDisplayAutomaticRepair {
     Write-AppLog "Started scheduled integrated Studio Display auto repair for $($automation.Reason) through task '$($automation.TaskName)'. problem=$Problem"
 }
 
-# Starts the elevated task and returns whether that worked. If the task is missing, Windows asks the user once per
-# connection for the permission to register it, a few seconds after the tray has told what for.
 # Returns the repair task, or nothing. Its COM interface answers within milliseconds; the cmdlets for it take a second.
 function Get-StudioDisplayRepairTask {
     try {

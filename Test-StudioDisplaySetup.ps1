@@ -115,6 +115,7 @@ $hand.add_Tick({
     if ($setup.Phase -eq "run" -and $setup.Said -ne $script:stepLast) { $script:stepLast = $setup.Said; [IO.File]::AppendAllText("$env:FAKE\steps.txt", "$($setup.Said)`r`n") }
     if ($setup.Phase -eq "run" -or -not $plan.Count) { return }
     $do = $plan.Dequeue()
+    if ($do -eq "Alt+F4") { $studioDisplayRepairView.Window.Close(); return }
     $control = [StudioDisplayLook.Tree]::Find($studioDisplayRepairView.Parts.Sheet, $do)
     if (-not $control) { [IO.File]::AppendAllText("$env:FAKE\window.txt", "there is no $do`r`n"); Close-Setup; return }
     $control.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent, $control))
@@ -161,8 +162,9 @@ $hand.Start()
     $stays = Start-Case "stays" "setup:go;win:close" $old -With @{ Stop = "1" }
     $refused = Start-Case "refused" "setup:go;win:close" -With @{ Refuse = "1" }
     $cancel = Start-Case "cancel" "win:close"
+    $keys = Start-Case "keys" "Alt+F4"
     $locked = Start-Case "locked" "setup:go;win:close" { param($Case) & $old $Case; $Case.File = [IO.File]::Open("$($Case.Install)\StudioDisplayManager.ps1", "Open", "Read", "None") }
-    foreach ($case in $first, $update, $busy, $stays, $refused, $cancel, $locked) { Complete-Case $case }
+    foreach ($case in $first, $update, $busy, $stays, $refused, $cancel, $keys, $locked) { Complete-Case $case }
     $locked.File.Dispose()
     for ($try = 0; $try -lt 50 -and $first.Signs -notlike "*start and open"; $try++) { Start-Sleep -Milliseconds 200; Complete-Case $first } # The panel opens after the installer has gone.
     $listed = "listed as Dropline $version"
@@ -177,6 +179,7 @@ $hand.Start()
     Assert-That "a file that another program holds is named, and what to do is said in full" ($locked.Window -like "*failed update 0.1.x|A file is in use" -and $locked.Text -eq "StudioDisplayManager.ps1 could not be replaced. Dropline is stopped and only partly updated. Close the program that uses this file, or wait a moment, and try again.") "$($locked.Window) $($locked.Text)"
     Assert-That "the keyboard begins at the harmless button and not at the close box" ($first.Focus -like "ask win:close True*") $first.Focus
     Assert-That "whoever cancels gets nothing" ($cancel.All -eq "ask install |Install Dropline Windows will ask. |  | left 0" -and -not [IO.Directory]::Exists($cancel.Install)) $cancel.All
+    Assert-That "Alt+F4 does the same, and nothing of the program stays behind" ($keys.All -eq $cancel.All -and -not (Get-Process -Id $keys.Id -ErrorAction SilentlyContinue)) $keys.All
 
     # --- again, and away. Each of these goes on with a profile from above.
     $keep = { param($From) { param($Case) if ([IO.File]::Exists("$fixture\$From.fake\task")) { Copy-Item -LiteralPath "$fixture\$From.fake\task" -Destination $Case.Fake } }.GetNewClosure() }

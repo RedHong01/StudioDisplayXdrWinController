@@ -5,7 +5,7 @@
     "word": { "install": "安装", "update": "更新", "remove": "移除", "installing": "正在安装", "updating": "正在更新", "removing": "正在移除", "installed": "装好了", "updated": "更新好了", "removed": "已移除", "failed": "没有装上", "kept": "没有移除" },
     "steps": { "install": ["检查", "停下旧版", "放好文件", "Windows 许可", "打开"], "remove": ["检查", "停下来", "Windows 许可", "删除文件", "核对"] },
     "ask": {
-      "install": ["安装 {name}", "它管外接的 Studio Display：5K60、HDR 和亮度，出了问题会自己修。修的时候屏幕会黑几次，插在显示器上的移动硬盘也会断开。"],
+      "install": ["安装 {name}", "它管外接的 Studio Display XDR：5K60、HDR 和亮度，出了问题会自己修。修的时候屏幕会黑几次，插在显示器上的移动硬盘也会断开。"],
       "update": ["更新到 {new}", "现在装的是 {old}。你的设置会留着。"],
       "same": ["重新安装 {new}", "这个版本已经装着。重新装一次会换掉所有文件，你的设置会留着。"],
       "remove": ["移除 {name}？", "程序、设置和日志都会删掉，开机启动和右键入口也一起去掉。"],
@@ -46,7 +46,7 @@
     "word": { "install": "Install", "update": "Update", "remove": "Remove", "installing": "Installing", "updating": "Updating", "removing": "Removing", "installed": "Installed", "updated": "Up to date", "removed": "Removed", "failed": "Not installed", "kept": "Not removed" },
     "steps": { "install": ["Check", "Stop the old version", "Copy the files", "Permission", "Open"], "remove": ["Check", "Stop", "Permission", "Delete the files", "Check again"] },
     "ask": {
-      "install": ["Install {name}", "It looks after an external Studio Display: 5K60, HDR and brightness, and repairs them when something is missing. A repair turns the screen black a few times and disconnects drives on the display."],
+      "install": ["Install {name}", "It looks after an external Studio Display XDR: 5K60, HDR and brightness, and repairs them when something is missing. A repair turns the screen black a few times and disconnects drives on the display."],
       "update": ["Update to {new}", "Version {old} is installed. Your settings stay."],
       "same": ["Install {new} again", "This version is installed already. All files are replaced, and your settings stay."],
       "remove": ["Remove {name}?", "The app, its settings and its logs are deleted, and it no longer starts with Windows."],
@@ -87,7 +87,7 @@
     "word": { "install": "安裝", "update": "更新", "remove": "移除", "installing": "正在安裝", "updating": "正在更新", "removing": "正在移除", "installed": "裝好了", "updated": "更新好了", "removed": "已移除", "failed": "沒有裝上", "kept": "沒有移除" },
     "steps": { "install": ["檢查", "停下舊版", "放好檔案", "Windows 許可", "開啟"], "remove": ["檢查", "停下來", "Windows 許可", "刪除檔案", "核對"] },
     "ask": {
-      "install": ["安裝 {name}", "它管外接的 Studio Display：5K60、HDR 和亮度，出了問題會自己修復。修復時螢幕會黑幾次，插在外接螢幕上的行動硬碟也會斷線。"],
+      "install": ["安裝 {name}", "它管外接的 Studio Display XDR：5K60、HDR 和亮度，出了問題會自己修復。修復時螢幕會黑幾次，插在外接螢幕上的行動硬碟也會斷線。"],
       "update": ["更新到 {new}", "現在裝的是 {old}。你的設定會留著。"],
       "same": ["重新安裝 {new}", "這個版本已經裝著。重新裝一次會換掉所有檔案，你的設定會留著。"],
       "remove": ["移除 {name}？", "程式、設定和記錄都會刪掉，開機啟動和右鍵入口也一起去掉。"],
@@ -128,7 +128,7 @@
     "word": { "install": "導入", "update": "更新", "remove": "削除", "installing": "導入中", "updating": "更新中", "removing": "削除中", "installed": "導入完了", "updated": "更新完了", "removed": "削除完了", "failed": "導入失敗", "kept": "削除失敗" },
     "steps": { "install": ["確認", "旧版を停止", "ファイルをコピー", "Windows の許可", "起動"], "remove": ["確認", "停止", "Windows の許可", "ファイルを削除", "最終確認"] },
     "ask": {
-      "install": ["{name} をインストール", "外部の Studio Display の 5K60、HDR、明るさを管理し、問題があれば自動で修復します。修復中は画面が何度か消え、外部モニターにつないだドライブも切断されます。"],
+      "install": ["{name} をインストール", "外部の Studio Display XDR の 5K60、HDR、明るさを管理し、問題があれば自動で修復します。修復中は画面が何度か消え、外部モニターにつないだドライブも切断されます。"],
       "update": ["{new} に更新", "現在のバージョンは {old} です。設定はそのまま残ります。"],
       "same": ["{new} を再インストール", "このバージョンはすでに入っています。ファイルをすべて入れ替え、設定は残します。"],
       "remove": ["{name} を削除しますか？", "アプリ、設定、ログを削除します。サインイン時の自動起動もなくなります。"],
@@ -169,7 +169,7 @@
     "word": { "install": "설치", "update": "업데이트", "remove": "제거", "installing": "설치 중", "updating": "업데이트 중", "removing": "제거 중", "installed": "설치 완료", "updated": "업데이트 완료", "removed": "제거 완료", "failed": "설치 실패", "kept": "제거 실패" },
     "steps": { "install": ["확인", "이전 버전 중지", "파일 복사", "Windows 허용", "열기"], "remove": ["확인", "중지", "Windows 허용", "파일 지우기", "최종 확인"] },
     "ask": {
-      "install": ["{name} 설치", "외부 Studio Display의 5K60, HDR, 밝기를 확인하고, 문제가 있으면 자동으로 복구합니다. 복구 중에는 화면이 몇 번 꺼지고 외부 모니터에 꽂은 드라이브도 끊어집니다."],
+      "install": ["{name} 설치", "외부 Studio Display XDR의 5K60, HDR, 밝기를 확인하고, 문제가 있으면 자동으로 복구합니다. 복구 중에는 화면이 몇 번 꺼지고 외부 모니터에 꽂은 드라이브도 끊어집니다."],
       "update": ["{new} 버전으로 업데이트", "지금 버전은 {old}입니다. 설정은 그대로입니다."],
       "same": ["{new} 다시 설치", "이 버전은 이미 설치되어 있습니다. 파일을 모두 바꾸고, 설정은 그대로입니다."],
       "remove": ["{name}을 제거할까요?", "앱, 설정, 로그를 모두 지우고 Windows와 함께 시작하지도 않습니다."],
@@ -210,7 +210,7 @@
     "word": { "install": "Installieren", "update": "Aktualisieren", "remove": "Entfernen", "installing": "Installation", "updating": "Update läuft", "removing": "Wird entfernt", "installed": "Installiert", "updated": "Aktuell", "removed": "Entfernt", "failed": "Fehlgeschlagen", "kept": "Nicht entfernt" },
     "steps": { "install": ["Prüfen", "Alte Version beenden", "Dateien kopieren", "Erlaubnis", "Öffnen"], "remove": ["Prüfen", "Beenden", "Erlaubnis", "Dateien löschen", "Abschließend prüfen"] },
     "ask": {
-      "install": ["{name} installieren", "Die App kümmert sich um ein externes Studio Display: 5K60, HDR und Helligkeit. Fehlt etwas, repariert sie es selbst. Eine Reparatur macht das Bild mehrmals schwarz und trennt Laufwerke am Monitor."],
+      "install": ["{name} installieren", "Die App kümmert sich um ein externes Studio Display XDR: 5K60, HDR und Helligkeit. Fehlt etwas, repariert sie es selbst. Eine Reparatur macht das Bild mehrmals schwarz und trennt Laufwerke am Monitor."],
       "update": ["Auf {new} aktualisieren", "Installiert ist Version {old}. Ihre Einstellungen bleiben erhalten."],
       "same": ["{new} erneut installieren", "Diese Version ist schon installiert. Alle Dateien werden ersetzt, Ihre Einstellungen bleiben erhalten."],
       "remove": ["{name} entfernen?", "Die App, ihre Einstellungen und ihre Protokolle werden gelöscht. Sie startet nicht mehr mit Windows."],
@@ -251,7 +251,7 @@
     "word": { "install": "Instalar", "update": "Actualizar", "remove": "Quitar", "installing": "Instalando", "updating": "Actualizando", "removing": "Quitando", "installed": "Instalado", "updated": "Actualizado", "removed": "Quitado", "failed": "Sin instalar", "kept": "Sin quitar" },
     "steps": { "install": ["Comprobar", "Parar la versión anterior", "Copiar los archivos", "Permiso", "Abrir"], "remove": ["Comprobar", "Parar", "Permiso", "Borrar los archivos", "Comprobación final"] },
     "ask": {
-      "install": ["Instalar {name}", "Cuida de un Studio Display externo: 5K60, HDR y brillo. Si falta algo, lo repara solo. Una reparación deja la pantalla externa en negro varias veces y desconecta las unidades conectadas a ella."],
+      "install": ["Instalar {name}", "Cuida de un Studio Display XDR externo: 5K60, HDR y brillo. Si falta algo, lo repara solo. Una reparación deja la pantalla externa en negro varias veces y desconecta las unidades conectadas a ella."],
       "update": ["Actualizar a {new}", "Está instalada la versión {old}. Tus ajustes se conservan."],
       "same": ["Volver a instalar {new}", "Esta versión ya está instalada. Se cambian todos los archivos y tus ajustes se conservan."],
       "remove": ["¿Quitar {name}?", "Se borran la app, sus ajustes y sus registros, y ya no se inicia con Windows."],
@@ -292,7 +292,7 @@
     "word": { "install": "Installer", "update": "Mettre à jour", "remove": "Supprimer", "installing": "Installation", "updating": "Mise à jour", "removing": "Suppression", "installed": "Installé", "updated": "À jour", "removed": "Supprimé", "failed": "Non installé", "kept": "Non supprimé" },
     "steps": { "install": ["Vérifier", "Arrêter l’ancienne version", "Copier les fichiers", "Autorisation", "Ouvrir"], "remove": ["Vérifier", "Arrêter", "Autorisation", "Supprimer les fichiers", "Dernière vérification"] },
     "ask": {
-      "install": ["Installer {name}", "L’app s’occupe d’un Studio Display externe : 5K60, HDR et luminosité. S’il manque quelque chose, elle le répare d’elle-même. Une réparation rend l’écran externe noir plusieurs fois et déconnecte les disques qui y sont branchés."],
+      "install": ["Installer {name}", "L’app s’occupe d’un Studio Display XDR externe : 5K60, HDR et luminosité. S’il manque quelque chose, elle le répare d’elle-même. Une réparation rend l’écran externe noir plusieurs fois et déconnecte les disques qui y sont branchés."],
       "update": ["Passer à la version {new}", "La version {old} est installée. Vos réglages sont conservés."],
       "same": ["Réinstaller {new}", "Cette version est déjà installée. Tous les fichiers sont remplacés, vos réglages sont conservés."],
       "remove": ["Supprimer {name} ?", "L’app, ses réglages et ses journaux sont supprimés, et elle ne démarre plus avec Windows."],

@@ -65,7 +65,8 @@ $notesFile = Join-Path $env:TEMP "StudioDisplayXdrWinController-$tag-notes.md"
 @"
 ## Studio Display XDR Win Controller $tag
 
-Open-source PowerShell utilities for Apple Studio Display / Studio Display XDR on Windows.
+Open-source PowerShell utilities for Apple Studio Display XDR on Windows 11. So far tested on one computer. Studio Display
+and Studio Display XDR are Apple products. This tool is not affiliated with Apple.
 
 ### Install or update
 
