@@ -239,7 +239,8 @@ Looking and telling go on in any case.
   the task is missing, the panel says so, and Windows asks only when the user
   wants to give the permission. A task that the user disabled stays disabled.
 - The passive observer never repairs. It may read logs, task state, modes, HDR,
-  device state, and the time since the last input, but it must not call anything
+  device state, the time since the last input, and the name of the program in
+  front, and keeps all of it on this PC. It must not call anything
   that writes topology, USB4, HDR, EDID, brightness, or drivers. User activity
   during a repair is only correlation evidence.
 

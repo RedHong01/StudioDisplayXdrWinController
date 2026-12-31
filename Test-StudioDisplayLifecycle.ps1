@@ -76,8 +76,9 @@ $released = Get-ListedFiles "Build-Release.ps1" "scriptFiles"
 $absent = @($installed + $released | Where-Object { -not (Test-Path -LiteralPath (Join-Path $SourceRoot $_)) })
 Assert-That "every installed and released file exists" ($absent.Count -eq 0) ($absent -join ", ")
 # Only scripts are found missing by the scripts that load them. The rest has to be named by somebody, or nobody needs it.
-# The icon of the setup program is part of that program.
-$loose = @(Get-ChildItem -LiteralPath $SourceRoot -File | Where-Object { $_.Extension -in ".xaml", ".json", ".ico" -and $_.Name -notin ($installed + "StudioDisplaySetup.ico") } | ForEach-Object { $_.Name })
+# The icon of the setup program is part of that program, and what a script has written beside itself is known to Git.
+$known = $installed + "StudioDisplaySetup.ico" + @(Get-Content -LiteralPath (Join-Path $SourceRoot ".gitignore") -ErrorAction SilentlyContinue)
+$loose = @(Get-ChildItem -LiteralPath $SourceRoot -File | Where-Object { $_.Extension -in ".xaml", ".json", ".ico" -and $_.Name -notin $known } | ForEach-Object { $_.Name })
 Assert-That "words, windows and icons are installed, too" ($loose.Count -eq 0) ($loose -join ", ")
 $notReleased = @($installed | Where-Object { $_ -notin $released })
 Assert-That "every installed file is part of the release" ($notReleased.Count -eq 0) ($notReleased -join ", ")

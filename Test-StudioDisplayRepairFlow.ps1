@@ -410,7 +410,8 @@ if ((Split-Path -Leaf $PSScriptRoot) -like "program check*") {
     }
     Assert-Value "No general catch follows two typed ones, which Windows PowerShell confuses" @{ Confused = "" } @{ Confused = $confused -join ", " }
     # The form of the serial number that the display has at its USB port. The only one here is an invented one.
-    $serials = foreach ($file in Get-ChildItem -LiteralPath $SourceRoot -File | Where-Object { $_.Extension -in ".ps1", ".json", ".md", ".bat", ".xaml" }) {
+    $public = @(Get-ChildItem -LiteralPath $SourceRoot -File) + @(foreach ($folder in "docs", "design") { if (Test-Path -LiteralPath "$SourceRoot\$folder") { Get-ChildItem -LiteralPath "$SourceRoot\$folder" -Recurse -File } })
+    $serials = foreach ($file in $public | Where-Object { $_.Extension -in ".ps1", ".json", ".md", ".bat", ".xaml", ".cs", ".html", ".js", ".css", ".svg", ".txt", ".pl" }) {
         [regex]::Matches([IO.File]::ReadAllText($file.FullName), '(?<![0-9A-Fa-f])0000[0-9A-Fa-f]{4}-[0-9A-Fa-f]{16}(?![0-9A-Fa-f])') | Where-Object { $_.Value -ne "00001234-0123456789ABCDEF" } | ForEach-Object { $file.Name }
     }
     Assert-Value "No file names a real display by its serial number" @{ Named = "" } @{ Named = @($serials | Sort-Object -Unique) -join ", " }

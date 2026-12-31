@@ -201,7 +201,8 @@ monitor driver and its certificate go, too; without it, they stay.
 - `Find-StudioDisplayXdr.ps1`
   Has Windows look for the display again and changes nothing else.
 - `Show-StudioDisplayRepairProgress.ps1`
-  A plain window for a repair that is started from the command line.
+  A plain window for a repair that is started from the command line. Its words are
+  Chinese only.
 - `Invoke-StudioDisplayAutoRepair.ps1`
   Runs that repair for the elevated scheduled task and records the result. With
   `-ValidateOnly` it only checks the display. It returns `0` only when 5K60 is
@@ -212,6 +213,7 @@ monitor driver and its certificate go, too; without it, they stay.
   repair task, script files, and the display itself. It changes nothing and
   writes a report to the `reports` folder. Add `-RunScheduledTask` to run the
   repair task as well; on a healthy display that ends without touching anything.
+  Its answers are Chinese only.
 - `Test-StudioDisplayRepairFlow.ps1`, `Test-StudioDisplayAutomation.ps1`,
   `Test-StudioDisplayTray.ps1`, `Test-StudioDisplayBrightness.ps1`,
   `Test-StudioDisplayScreenshotGuard.ps1`, `Test-StudioDisplayDiagnostics.ps1`,
@@ -233,8 +235,10 @@ monitor driver and its certificate go, too; without it, they stay.
   Passive observer. The tray starts it when it checks the display after a start,
   a reconnect, a wake-up, or a new layout. It records what a repair does, the
   tray's decisions, and every change of the display, its USB interfaces, and the
-  brightness workers, and changes nothing itself. It ends when nothing has
-  happened for two minutes, after 20 minutes at the latest.
+  brightness workers, and with it how long nobody has used the PC and the name of
+  the program in front. The report stays in the `reports` folder on this PC. It
+  changes nothing itself and ends when nothing has happened for two minutes, after
+  20 minutes at the latest.
 - `StudioDisplayHid.ps1`
   Direct HID helper for Studio Display brightness.
 - `Check-StudioDisplayGaming.ps1`
@@ -395,8 +399,8 @@ the lid; the panel only mentions that a repair has one more way with the lid ope
 If the Apple USB repair has returned code `3010`, the panel asks you to connect
 the cable again, and if that does not help, to restart Windows.
 
-**If the tray itself gets stuck,** it notices and starts again within seconds; a
-notice tells you, and your settings stay. That covers a tray that does not
+**If the tray itself gets stuck,** it notices and starts again by itself; a notice
+tells you, and your settings stay. That covers a tray that does not
 answer, one whose windows Windows no longer draws, for example after a crash of
 its own `dwm.exe`, and one that has disappeared. A repair that is under way goes
 on meanwhile. The reason is in the log.
@@ -411,6 +415,11 @@ differently after a reconnect.
 The installer therefore registers the repair task once, for which Windows asks
 you. If the task is missing later, the first row of the panel says so, and you can
 give the permission there. A task that you disabled stays disabled.
+
+The task runs a script from your own profile folder with administrator rights. A
+program that runs under your account could change that script and so gain these
+rights. If you do not want that, do not give the permission and start repairs by
+hand; Windows then asks for each one.
 
 Automatic repair uses no projection window (`DisplaySwitch.exe`, Win+P) and no
 graphics reset hotkey, so it does not take the focus from games, calls, or work.
