@@ -45,8 +45,8 @@
   chose, and a trouble that you put up with. They used to be forgotten after a new
   connection or a restart.
 - After a repair, the built-in panel is lit again if it was before.
-- Windows asks for the permission of the automatic repair only when you want to
-  give it.
+- After the installation, the tray no longer asks for the permission of the
+  automatic repair by itself. You give it in the panel when you want to.
 - Notices carry the name of the tool and can be clicked. One comes before an
   automatic repair turns the screen black. The one at every start is gone.
 - In the panel you choose how much one press of a brightness key changes the XDR:

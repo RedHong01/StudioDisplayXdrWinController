@@ -25,15 +25,15 @@ static class StudioDisplaySetup {
         string name = System.Globalization.CultureInfo.CurrentUICulture.Name;
         if (name.StartsWith("zh")) {
             if (name.Contains("Hant") || name.EndsWith("TW") || name.EndsWith("HK") || name.EndsWith("MO"))
-                return new string[] { "正在開啟…", "安裝程式打不開。", "Windows PowerShell 無法執行（代碼 {0}）。公司或學校的電腦有時不允許它執行指令碼。" };
-            return new string[] { "正在打开…", "安装程序打不开。", "Windows PowerShell 不能运行（代码 {0}）。公司或学校的电脑有时不允许它运行脚本。" };
+                return new string[] { "正在開啟…", "程式打不開。", "Windows PowerShell 無法執行（代碼 {0}）。公司或學校的電腦有時不允許它執行指令碼。" };
+            return new string[] { "正在打开…", "程序打不开。", "Windows PowerShell 不能运行（代码 {0}）。公司或学校的电脑有时不允许它运行脚本。" };
         }
-        if (name.StartsWith("ja")) return new string[] { "開いています…", "インストーラーを開けません。", "Windows PowerShell を実行できません（コード {0}）。会社や学校のパソコンでは、スクリプトの実行が禁止されていることがあります。" };
-        if (name.StartsWith("ko")) return new string[] { "여는 중…", "설치 프로그램을 열 수 없습니다.", "Windows PowerShell을 실행할 수 없습니다(코드 {0}). 회사나 학교 컴퓨터에서는 스크립트 실행이 막혀 있을 수 있습니다." };
-        if (name.StartsWith("de")) return new string[] { "Wird geöffnet …", "Das Installationsprogramm lässt sich nicht öffnen.", "Windows PowerShell läuft nicht (Code {0}). Auf Computern von Firmen und Schulen sind Skripte manchmal gesperrt." };
-        if (name.StartsWith("es")) return new string[] { "Abriendo…", "No se puede abrir el instalador.", "Windows PowerShell no se ejecuta (código {0}). Algunas empresas y escuelas no permiten ejecutar scripts." };
-        if (name.StartsWith("fr")) return new string[] { "Ouverture…", "Impossible d’ouvrir le programme d’installation.", "Windows PowerShell ne s’exécute pas (code {0}). Certaines entreprises et écoles n’autorisent pas les scripts." };
-        return new string[] { "Opening…", "The installer cannot be opened.", "Windows PowerShell does not run (code {0}). Some companies and schools do not let it run scripts." };
+        if (name.StartsWith("ja")) return new string[] { "開いています…", "プログラムを開けません。", "Windows PowerShell を実行できません（コード {0}）。会社や学校のパソコンでは、スクリプトの実行が禁止されていることがあります。" };
+        if (name.StartsWith("ko")) return new string[] { "여는 중…", "프로그램을 열 수 없습니다.", "Windows PowerShell을 실행할 수 없습니다(코드 {0}). 회사나 학교 컴퓨터에서는 스크립트 실행이 막혀 있을 수 있습니다." };
+        if (name.StartsWith("de")) return new string[] { "Wird geöffnet …", "Das Programm lässt sich nicht öffnen.", "Windows PowerShell läuft nicht (Code {0}). Auf Computern von Firmen und Schulen sind Skripte manchmal gesperrt." };
+        if (name.StartsWith("es")) return new string[] { "Abriendo…", "No se puede abrir el programa.", "Windows PowerShell no se ejecuta (código {0}). Algunas empresas y escuelas no permiten ejecutar scripts." };
+        if (name.StartsWith("fr")) return new string[] { "Ouverture…", "Impossible d’ouvrir le programme.", "Windows PowerShell ne s’exécute pas (code {0}). Certaines entreprises et écoles n’autorisent pas les scripts." };
+        return new string[] { "Opening…", "The program cannot be opened.", "Windows PowerShell does not run (code {0}). Some companies and schools do not let it run scripts." };
     }
 
     [STAThread]

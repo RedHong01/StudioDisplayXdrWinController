@@ -118,8 +118,9 @@ if (Test-RepairRunning) {
     Stop-RunningVersion
 }
 
-$lostCertificate = (Test-StudioDisplayDriverCertificate) -and -not @(Get-ToolDriver).Count
-if (@(Get-ToolTask).Count -or $RemoveDriver -or $lostCertificate) {
+# Asked only for what is there: this can be the second try, after a first one that has left something.
+$hasDriver = @(Get-ToolDriver).Count -gt 0
+if (@(Get-ToolTask).Count -or ($RemoveDriver -and $hasDriver) -or (-not $hasDriver -and (Test-StudioDisplayDriverCertificate))) {
     $report = Join-Path ([IO.Path]::GetTempPath()) "StudioDisplayRemoval-$PID.txt"
     $problem = ""
     try {
@@ -134,25 +135,29 @@ if (@(Get-ToolTask).Count -or $RemoveDriver -or $lostCertificate) {
     }
     catch { $problem = $_.Exception.Message }
     finally { [IO.File]::Delete($report) }
-    if ($problem -or @(Get-ToolTask).Count) {
+    if (@(Get-ToolTask).Count) {
         # The task would still run a script with the highest rights, from a folder that would then be empty and that every
         # program of the user can fill. So without the permission everything stays.
         Start-StoppedTray
         throw "The permission of Windows is missing, so nothing was removed. $problem $($left -join ', ')".TrimEnd()
     }
     if (-not $left.Count) {
-        # In case that part has ended without a word
+        # The permission was refused for what is no danger to anybody, or that part has ended without a word.
+        if ($problem) { Write-Warning $problem }
         if ($RemoveDriver) { foreach ($name in Get-ToolDriver) { $left.Add("StudioDisplayXdrBootCampStyleMonitor ($name)") } }
         if (-not @(Get-ToolDriver).Count -and (Test-StudioDisplayDriverCertificate)) { $left.Add("StudioDIsplayWithWindows Local Driver Signing") }
     }
     Write-Host "$appName repair task deleted."
 }
 
-$driverStays = -not $RemoveDriver -and @(Get-ToolDriver).Count
+Write-Host "$appName files are being deleted."
 Remove-UserEntries
+# Windows deletes no folder in which a program stands, and this script can have been started from there.
+Set-Location -LiteralPath $env:SystemRoot
+[Environment]::CurrentDirectory = $env:SystemRoot
 Remove-ToolFolder
 Write-Host "$appName files deleted."
-if ($driverStays) { Write-Host "The monitor driver that a repair has installed stays, and so does its certificate. -RemoveDriver removes both." }
+if ($hasDriver -and -not $RemoveDriver) { Write-Host "The monitor driver that a repair has installed stays, and so does its certificate. -RemoveDriver removes both." }
 if ($left.Count) {
     foreach ($name in $left) { Write-Host "Left: $name" }
     exit 3

@@ -77,7 +77,7 @@ function Start-StudioDisplayScript {
     try { Start-Process -FilePath (Resolve-StudioDisplayPowerShellExe) -ArgumentList (@("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "``"`$Path``"") + `$Arguments) -WindowStyle Hidden -PassThru }
     finally { `$env:FAKE_ELEVATED = `$null }
 }
-function Get-ScheduledTask { param(`$TaskPath, `$TaskName, `$ErrorAction) if ([IO.File]::Exists("`$env:FAKE\task") -and (-not `$TaskName -or `$TaskName -like "*Auto Repair")) { [pscustomobject]@{ TaskName = "Studio Display XDR Win Controller Auto Repair"; State = "Ready"; Actions = @([pscustomobject]@{ Execute = "powershell.exe"; Arguments = "" }) } } }
+function Get-ScheduledTask { param(`$TaskPath, `$TaskName, `$ErrorAction) if ([IO.File]::Exists("`$env:FAKE\task") -and (-not `$TaskName -or `$TaskName -like "*Auto Repair")) { [pscustomobject]@{ TaskName = "Studio Display XDR Win Controller Auto Repair"; State = `$(if ([IO.File]::ReadAllText("`$env:FAKE\task") -eq "off") { `$(if (`$ErrorAction) { "Disabled" } else { 1 }) } else { "Ready" }); Actions = @([pscustomobject]@{ Execute = "powershell.exe"; Arguments = "" }) } } }
 function Unregister-ScheduledTask { [CmdletBinding()] param([Parameter(ValueFromPipeline = `$true)]`$Task, [bool]`$Confirm) process { [IO.File]::Delete("`$env:FAKE\task"); Add-Sign "task deleted" } }
 function Test-StudioDisplayRepairTask { param(`$Task, `$ScriptPath) [bool]`$Task }
 function Remove-ItemProperty { param(`$LiteralPath, `$Name, `$ErrorAction) if (`$Name -like "*Win Controller") { Add-Sign "no autostart" } }
@@ -95,7 +95,7 @@ function Remove-Item { [CmdletBinding()] param([string[]]$LiteralPath, [switch]$
     Set-Fake "StudioDisplayQuiet.ps1" 'function Restore-StudioDisplayMakerNotice { Add-Sign "notices of others back" }'
     Set-Fake "Stop-StudioDisplayManager.ps1" ". `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; Add-Sign 'stop'; if (`$env:FAKE_STOP -eq '1') { exit 1 }; Write-Host 'Studio Display XDR Win Controller stopped.'; exit 0" -Whole
     Set-Fake "Start-StudioDisplayManager.ps1" "param([switch]`$OpenPanel) . `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; Add-Sign `"start`$(if (`$OpenPanel) { ' and open' })`"" -Whole
-    Set-Fake "Register-StudioDisplayAutoRepairTask.ps1" "param(`$TaskName, `$AppName, `$InstallRoot, [switch]`$Quiet) . `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; [IO.File]::WriteAllText(`"`$env:FAKE\task`", ''); Add-Sign 'task'" -Whole
+    Set-Fake "Register-StudioDisplayAutoRepairTask.ps1" "param(`$TaskName, `$AppName, `$InstallRoot, `$UserSid, [switch]`$Quiet) . `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; if (`$UserSid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { exit 5 }; if (`$env:FAKE -like '*foreign.fake') { exit 6 }; [IO.File]::WriteAllText(`"`$env:FAKE\task`", ''); Add-Sign 'task'" -Whole
     Set-Fake "Remove-StudioDisplayLocalSigningCertificate.ps1" ". `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; Add-Sign 'no certificate'; [IO.File]::Delete(`"`$env:FAKE\certificate`")" -Whole
     Set-Fake "Install-StudioDisplayManager.ps1" "" @{ "    Register-AutoStart`n    Remove-StartupShortcuts" = "    Add-Sign 'autostart'" }
     Set-Fake "Uninstall-StudioDisplayTools.ps1" "" @{ '(Join-Path $env:SystemRoot "System32\pnputil.exe")' = '"$env:FAKE\pnputil.cmd"' }
@@ -175,8 +175,10 @@ $hand.Start()
     $keys = Start-Case "keys" "Alt+F4"
     $older = Start-Case "older" "win:close"
     $begins = Start-Case "begins" "setup:go;win:close" $old -With @{ Stop = "repair" }
+    $foreign = Start-Case "foreign" "setup:go;win:close"
+    $disabled = Start-Case "disabled" "setup:go;win:close" { param($Case) & $old $Case; [IO.File]::WriteAllText("$($Case.Fake)\task", "off") }
     $locked = Start-Case "locked" "setup:go;win:close" { param($Case) & $old $Case; $Case.File = [IO.File]::Open("$($Case.Install)\StudioDisplayManager.ps1", "Open", "Read", "None") }
-    foreach ($case in $first, $update, $busy, $stays, $refused, $cancel, $keys, $older, $begins, $locked) { Complete-Case $case }
+    foreach ($case in $first, $update, $busy, $stays, $refused, $cancel, $keys, $older, $begins, $foreign, $disabled, $locked) { Complete-Case $case }
     $locked.File.Dispose()
     for ($try = 0; $try -lt 50 -and $first.Signs -notlike "*start and open"; $try++) { Start-Sleep -Milliseconds 200; Complete-Case $first } # The panel opens after the installer has gone.
     $listed = "listed as Dropline $version"
@@ -186,9 +188,12 @@ $hand.Start()
     Assert-That "it does not speak of an old version that has to be stopped" ($first.Steps -notlike "*stop*") $first.Steps
     Assert-That "on a Windows that does not tell about HDR nothing is installed" ($older.All -eq "ask install |Dropline needs Windows 11 24H2 |  | left 0" -and -not [IO.Directory]::Exists($older.Install)) $older.All
     Assert-That "a repair that begins meanwhile is waited for, and the window says so" ($begins.Window -like "*done update 0.1.x|Dropline is installed" -and $begins.Steps -like "*repair*" -and $begins.Signs -like "stop,stop,*") "$($begins.All) | $($begins.Steps)"
+    Assert-That "whoever gives the password of another account hears what automatic repair needs" ($foreign.Signs -notlike "*task,*" -and $foreign.Text -eq "It does not repair by itself: your own Windows account must be an administrator for that. Everything else works.") "$($foreign.All) $($foreign.Text)"
+    Assert-That "for a task that the user has disabled, no question is announced, and the window says that nothing is repaired" ($disabled.Window -eq "ask update 0.1.x|Update to $version / done update 0.1.x|Dropline is installed" -and $disabled.Steps -notlike "*permission*" -and
+        $disabled.Signs -notlike "*ask*" -and $disabled.Text -like "It has no permission yet, *") "$($disabled.All) $($disabled.Steps) $($disabled.Text)"
     Assert-That "an update replaces the files and leaves the settings and the reports" ($update.All -eq "ask update 0.1.x|Update to $version Windows will ask. / done update 0.1.x|Dropline is installed | stop,ask,task,menu,desktop,$listed,autostart,start | left 0" -and
         [IO.File]::ReadAllText("$($update.Install)\StudioDisplaySettings.json") -eq '{ "KeyStep": 2 }' -and [IO.File]::Exists("$($update.Install)\reports\x.log") -and -not [IO.File]::Exists("$($update.Install)\BrightnessKeyBridge.log") -and (Get-Item -LiteralPath "$($update.Install)\StudioDisplayManager.ps1").Length -gt 1000) $update.All
-    Assert-That "nothing changes while a repair is running" ($busy.All -eq "ask update 0.1.x|Update to $version Windows will ask. / failed update 0.1.x|The display is being repaired |  | left 0" -and [IO.File]::ReadAllText("$($busy.Install)\StudioDisplayManager.ps1") -eq "old") $busy.All
+    Assert-That "nothing changes while a repair is running" ($busy.All -eq "ask update 0.1.x|Update to $version Windows will ask. / failed update 0.1.x|The external display is being repaired |  | left 0" -and [IO.File]::ReadAllText("$($busy.Install)\StudioDisplayManager.ps1") -eq "old") $busy.All
     Assert-That "nor when the old version cannot be stopped" ($stays.All -eq "ask update 0.1.x|Update to $version Windows will ask. / failed update 0.1.x|The present version could not be stopped | stop | left 0" -and [IO.File]::ReadAllText("$($stays.Install)\StudioDisplayManager.ps1") -eq "old") $stays.All
     Assert-That "without the permission everything else is installed" ($refused.All -eq "ask install |Install Dropline Windows will ask. / done install |Dropline is installed | stop,ask,menu,desktop,$listed,autostart,start | left 0") $refused.All
     Assert-That "a file that another program holds is named, and what to do is said in full" ($locked.Window -like "*failed update 0.1.x|A file is in use" -and $locked.Text -eq "StudioDisplayManager.ps1 could not be replaced. Dropline is stopped and only partly updated. Close the program that uses this file, or wait a moment, and try again.") "$($locked.Window) $($locked.Text)"
@@ -211,12 +216,25 @@ $hand.Start()
     $driver = Start-Case "driver" "setup:go;driver:drop;setup:go;win:close" (& $store "update") -Program "$($update.Install)\Uninstall.exe" -Profile "update" -With @{ Refuse = "once" }
     $stay = Start-Case "stay" "setup:go;driver:keep;win:close" (& $store "same") -Program "$($same.Install)\Uninstall.exe" -Profile "refused"
     foreach ($case in $driver, $stay) { Complete-Case $case }
-    Assert-That "without the permission nothing is removed, and with it the driver, too, but only on request and only this one" ($driver.Window -eq "ask remove |Remove Dropline? Windows will ask. / driver remove |Remove the monitor driver, too? / failed remove |Dropline is still installed / done remove |Dropline has been removed" -and
+    Assert-That "without the permission nothing is removed, and with it the driver, too, but only on request and only this one" ($driver.Window -eq "ask remove |Remove Dropline? Windows will ask. / driver remove |Remove the driver of the external display, too? / failed remove |Dropline is still installed / done remove |Dropline has been removed" -and
         $driver.Signs -eq "stop,ask,$($gone.Replace("task deleted,", "task deleted,no certificate,"))" -and $driver.Text -eq "The app, its settings and its logs are deleted." -and
         ([regex]::Matches($driver.Driver, "/delete-driver [^/]+/uninstall").Value.Trim() -join ", ") -eq "/delete-driver oem77.inf /uninstall" -and -not [IO.Directory]::Exists("$($driver.Root)\Local\StudioDisplayTools")) "$($driver.All) $($driver.Driver) $($driver.Text)"
-    Assert-That "a driver that stays is named, and the keyboard begins at the button that keeps it" ($stay.Text -eq "The monitor driver and its certificate stay, so 5K60 remains available." -and $stay.Driver -notlike "*delete*" -and $stay.Focus -like "*driver driver:keep True*") "$($stay.All) $($stay.Driver) $($stay.Text) $($stay.Focus)"
+    Assert-That "a driver that stays is named, and the keyboard begins at the button that keeps it" ($stay.Text -eq "The driver of the external display and its certificate stay, so 5K60 remains available." -and $stay.Driver -notlike "*delete*" -and $stay.Focus -like "*driver driver:keep True*") "$($stay.All) $($stay.Driver) $($stay.Text) $($stay.Focus)"
+    # Only a certificate is there that the user cannot or does not want to remove: it is named, and the program goes all the same.
+    $lone = Start-Case "lone" "setup:go;win:close" { param($Case) [IO.File]::WriteAllText("$($Case.Fake)\certificate", "") } -Program "$($begins.Install)\Uninstall.exe" -Profile "begins" -With @{ Refuse = "1" }
+    # The script is started by hand in the installed folder.
+    $env:LOCALAPPDATA = "$fixture\foreign\Local"; $env:APPDATA = "$fixture\foreign\Roaming"; $env:FAKE = "$fixture\hand.fake"; $env:FAKE_STOP = $env:FAKE_REFUSE = $null
+    [void][IO.Directory]::CreateDirectory($env:FAKE)
+    Copy-Item -LiteralPath "$($foreign.Fake)\pnputil.cmd" -Destination $env:FAKE
+    $hand = Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", ".\Uninstall-StudioDisplayTools.ps1" -WorkingDirectory $foreign.Install.Replace("[", "``[") -WindowStyle Hidden -PassThru
+    $null = $hand.Handle
     $again = Start-Case "again" "setup:go;win:close"
-    Complete-Case $again
+    foreach ($case in $again, $lone) { Complete-Case $case }
+    [void]$hand.WaitForExit(30000)
+    Assert-That "a certificate alone does not keep the program" ($lone.Window -eq "ask remove |Remove Dropline? Windows will ask. / done remove |Dropline has been removed" -and $lone.Text -like "Some things could not be deleted: StudioDIsplayWithWindows Local Driver Signing" -and
+        -not [IO.Directory]::Exists("$($lone.Root)\Local\StudioDisplayTools")) "$($lone.All) $($lone.Text)"
+    $rest = @(Get-ChildItem -LiteralPath "$fixture\foreign\Local" -Recurse -File -ErrorAction SilentlyContinue).Count
+    Assert-That "started by hand in the installed folder, the script deletes that folder, too" ($hand.HasExited -and $hand.ExitCode -eq 0 -and $rest -eq 0) "code $($hand.ExitCode), $rest files left"
     $file = [IO.File]::Open("$($again.Install)\VERSION", "Open", "Read", "None")
     try {
         # Windows trusts a certificate whose driver is not there.

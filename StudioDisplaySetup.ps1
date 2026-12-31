@@ -30,7 +30,7 @@ $setup = @{
     Step = 0; Said = "check"; Times = @(); StepAt = $null
     Process = $null; Output = ""; Errors = ""
     TooOld = -not $Remove -and [Environment]::OSVersion.Version.Build -lt 26100 # Before Windows 11 24H2, nobody tells whether HDR is on.
-    Asks = $true; NoTask = $false; NotRunning = $false; Left = @()
+    Asks = $true; StopAsks = $false; NoTask = $false; OtherAccount = $false; NotRunning = $false; Left = @()
     HasDriver = $false; Driver = $false # whether a repair has installed the monitor driver, and whether it goes, too
     Why = ""                # a key of fail, and for "other" what the script has said
     Reason = ""
@@ -51,15 +51,16 @@ function Test-SetupPermission {
         $task = $service.GetFolder("\").GetTask("Studio Display XDR Win Controller Auto Repair")
     }
     catch { $task = $null }
-    if ($Remove) { return $task -or (Test-StudioDisplayDriverCertificate) }
+    if ($Remove) { return $task -or (-not $setup.HasDriver -and (Test-StudioDisplayDriverCertificate)) }
+    if ("$($task.State)" -eq "1") { return $false } # The user has disabled it, and it stays that way.
     -not (Test-StudioDisplayRepairTask -Task $task -ScriptPath "$installRoot\Invoke-StudioDisplayAutoRepair.ps1")
 }
-$setup.Asks = Test-SetupPermission
 if ($Remove) {
     # Windows keeps a copy of every driver, also of one that has stayed when the program was removed before.
     try { $setup.HasDriver = [IO.Directory]::GetDirectories("$env:SystemRoot\System32\DriverStore\FileRepository", "studiodisplayxdrbootcampstylemonitor.inf_*").Count -gt 0 }
     catch { Write-Verbose "The drivers could not be listed: $($_.Exception.Message)" }
 }
+$setup.Asks = Test-SetupPermission
 
 function Get-SetupText {
     param([string]$Text, [string]$Why)
@@ -106,7 +107,7 @@ function Get-SetupModel {
             $m.kind = "running"; $m.tone = "run"
             $m.word = $setupWords.word.$(if ($removes) { "removing" } elseif ($s.Kind -eq "update") { "updating" } else { "installing" })
             $m.title, $m.desc = $setupWords.run.($s.Said)
-            if ($s.Said -like "*ermission") { $m.next = $setupWords.uac }
+            if ($s.Said -like "*ermission" -or $s.StopAsks) { $m.next = $setupWords.uac }
             $passed = $s.StepAt.Elapsed.TotalSeconds
             $m.f = 0.92 * (1 - [Math]::Exp(-$passed / 6))
             $m.pct = [int](20 * $s.Step + 20 * $m.f)
@@ -118,7 +119,7 @@ function Get-SetupModel {
             $m.word = $setupWords.word.$(if ($removes) { "removed" } elseif ($s.Kind -eq "update") { "updated" } else { "installed" })
             $m.title, $m.desc = $setupWords.done.$(
                 if ($removes) { if ($s.Left.Count) { "left" } elseif ($s.HasDriver -and -not $s.Driver) { "kept" } else { "remove" } }
-                elseif ($s.NotRunning) { "notRunning" } elseif ($s.NoTask) { "noTask" } else { "install" })
+                elseif ($s.NotRunning) { "notRunning" } elseif ($s.OtherAccount) { "otherAccount" } elseif ($s.NoTask) { "noTask" } else { "install" })
             $m.second = @{ label = $btn.close; do = "win:close" }
             if (-not $removes) { $m.primary = @{ label = $btn.open; do = "setup:open" }; $m.links = @(, $log) }
             elseif ($s.Left.Count) { $m.primary = @{ label = $btn.again; do = "setup:go" } } # for a permission that was refused by mistake
@@ -154,7 +155,7 @@ function Set-SetupStep {
 # --- the work
 
 function Start-Setup {
-    $setup.Phase = "run"; $setup.Step = 0; $setup.Said = "check"; $setup.Times = @(); $setup.NoTask = $setup.NotRunning = $false; $setup.Left = @(); $setup.Why = $setup.Reason = ""
+    $setup.Phase = "run"; $setup.Step = 0; $setup.Said = "check"; $setup.Times = @(); $setup.NoTask = $setup.NotRunning = $setup.OtherAccount = $setup.StopAsks = $false; $setup.Left = @(); $setup.Why = $setup.Reason = ""
     $setup.StepAt = [Diagnostics.Stopwatch]::StartNew()
     $folder = Join-Path ([IO.Path]::GetTempPath()) "StudioDisplaySetup-logs"
     [void][IO.Directory]::CreateDirectory($folder)
@@ -179,15 +180,13 @@ function Step-Setup {
     $over = $setup.Process.HasExited
     if ($over) { $setup.Process.WaitForExit() } # Its files are open until it has quite ended.
     $text = Read-StudioDisplayConsoleText -Path $setup.Output
-    # The step of the permission is shown only when Windows asks for one.
-    $asks = $setup.Asks -or $setup.Driver -or $text -match "needs one approval from Windows"
+    # The step of the permission is shown only when Windows asks for one, which the scripts say just before.
     $steps = if ($setup.Kind -eq "remove") {
-        @("(stopped|is not running)\.", $(if ($asks) { 2 } else { 3 }), $(if ($asks) { "removePermission" } else { "removeFiles" })),
-        @("(repair task deleted\.|repair task was not deleted)", 3, "removeFiles"), @("files deleted\.", 4, "removeCheck")
+        @("needs one approval from Windows", 2, "removePermission"), @("files are being deleted\.", 3, "removeFiles"), @("files deleted\.", 4, "removeCheck")
     }
     else {
         # At the first installation there is no version that has to be stopped.
-        @("files are complete\.", $(if ($setup.Kind -eq "install") { 2 } else { 1 }), $(if ($setup.Kind -eq "install") { "files" } else { "stop" })), @("(stopped|is not running)\.", 2, "files"), @("files installed in", $(if ($asks) { 3 } else { 4 }), $(if ($asks) { "permission" } else { "open" })),
+        @("files are complete\.", $(if ($setup.Kind -eq "install") { 2 } else { 1 }), $(if ($setup.Kind -eq "install") { "files" } else { "stop" })), @("(stopped|is not running)\.", 2, "files"), @("needs one approval from Windows", 3, "permission"),
         @("repair task (registered|is already registered|is disabled|was not brought|could not be)", 4, "open")
     }
     $at = if ($setup.Kind -eq "remove") { 1, "removeStop" } else { 0, "check" }
@@ -195,7 +194,9 @@ function Step-Setup {
     # A repair that has begun meanwhile can take minutes.
     if ($text.LastIndexOf("A display repair has begun.") -gt [Math]::Max($text.LastIndexOf("stopped."), $text.LastIndexOf("is not running."))) { $at[1] = "repair" }
     Set-SetupStep $at[0] $at[1]
-    $setup.NoTask = $text -match "repair task (could not be registered|was not brought up to date)"
+    $setup.StopAsks = $at[1] -in "stop", "removeStop" -and $text -match "Windows asks for approval to stop it" # an old version with administrator rights
+    $setup.NoTask = $text -match "repair task (could not be registered|was not brought up to date|is disabled)"
+    $setup.OtherAccount = $text -match "given by another\s+account" # PowerShell can break the line just there.
     $setup.NotRunning = $text -match "is installed but not running"
     if ($over) {
         $clock.Stop()

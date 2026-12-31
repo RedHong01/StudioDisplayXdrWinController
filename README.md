@@ -78,9 +78,9 @@ only as workers owned by the controller. The task of the automatic repair exists
 once per PC: only the account that gave the permission last has automatic repair,
 and that account must be an administrator itself.
 
-Click the icon at the right end of the taskbar to open the panel, or choose
-`Studio Display` in the Start menu, which also starts the controller if it does
-not run. A right click on the desktop offers the same; Windows 11 shows it under
+Click the icon to open the panel. At first it is behind the `^` at the right end of
+the taskbar; you can drag it out. Or choose `Studio Display` in the Start menu,
+which also starts the controller if it does not run. A right click on the desktop offers the same; Windows 11 shows it under
 `Show more options`, or at once if you hold Shift. From the folder of the release
 ZIP, `Start-StudioDisplayManager.bat` does the same, and
 `Stop-StudioDisplayManager.bat` stops it.
@@ -94,10 +94,14 @@ icon with the right mouse button and open `More`.
 In Settings, open `Apps` > `Installed apps`, find Dropline (`悬线` or `懸線` on a
 Chinese Windows), and choose `Uninstall`. That stops the controller and deletes
 its files, its settings, the reports of its repairs, its task, and its entries in
-Windows. Windows asks for permission to delete the task; if you refuse, nothing is
-removed. Notifications of `OSDTpDetect.exe` that it has switched off come back.
-Should Dropline be missing in the list, run `Uninstall-StudioDisplayTools.ps1` in
-`%LOCALAPPDATA%\StudioDisplayTools\StudioDisplayManager`.
+Windows. Windows asks for permission to delete the task; as long as the task is
+there, nothing is removed. Notifications of `OSDTpDetect.exe` that it has switched off come back.
+Should Dropline be missing in the list, for example after an installation from the
+scripts, open PowerShell and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\StudioDisplayTools\StudioDisplayManager\Uninstall-StudioDisplayTools.ps1"
+```
 
 If a repair has installed the monitor driver, you are asked whether that should
 go, too, together with its certificate; without it, Windows may no longer offer
@@ -120,9 +124,9 @@ powershell -ExecutionPolicy Bypass -File .\Install-StudioDisplayTools.ps1
 
 With `-SkipAutoStart` the controller does not start at sign-in. An auto-start
 entry of an earlier installation then stays as it is; you can switch it off in
-Task Manager under Startup apps. To remove what the scripts have installed, run
-`Uninstall-StudioDisplayTools.ps1` in the same way. With `-RemoveDriver` the
-monitor driver and its certificate go, too; without it, they stay.
+Task Manager under Startup apps. The command under `Removing It` removes what the
+scripts have installed. With `-RemoveDriver` the monitor driver and its certificate
+go, too; without it, they stay.
 
 ## Repository Layout
 
