@@ -214,8 +214,15 @@ function Invoke-AutoRepair {
 }
 
 if ($ValidateOnly) {
-    $state = Get-AutoRepairState -TimeoutSeconds 5
-    $ready = Test-AutoRepairReady -State $state
+    # Outside of a try, an error skips only its own statement, and the loop that waits for an answer would never end.
+    try {
+        $state = Get-AutoRepairState -TimeoutSeconds 5
+        $ready = Test-AutoRepairReady -State $state
+    }
+    catch {
+        Write-AutoRepairLog "The check without repair has failed: $($_.Exception.Message)"
+        exit 1
+    }
     if ($ready) { Save-AutoRepairKnownGoodState -State $state }
     $exitCode = if ($ready) { 0 } else { 6 }
     Write-AutoRepairLog "Check without repair finished with exit code $exitCode. Reason=$Reason $($state.Detail)"

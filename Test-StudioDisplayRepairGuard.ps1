@@ -285,6 +285,7 @@ function Start-Program {
     $started = Start-Process -FilePath (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe") -WindowStyle Hidden -PassThru -ArgumentList @(
         "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$Path`"", $Arguments | ForEach-Object { $_ } | Where-Object { $_ })
     $null = $started.Handle
+    $startedPrograms.Add($started)
     $started
 }
 function Read-SharedText {

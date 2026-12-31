@@ -124,12 +124,18 @@ function Get-StudioDisplayRuntimeState {
         BrightnessOk = $true; BrightnessPercent = 50; Detail = "test"
     }
 }
+if ([IO.File]::Exists((Join-Path $PSScriptRoot "no-answer"))) {
+    # Unlike a throw, such an error ends only its own statement, and the scripts go on.
+    function Get-StudioDisplayRuntimeState { [int]::Parse("no answer") }
+}
 '@
     $mutexName = "StudioDisplayRepairFlowTest-" + [Guid]::NewGuid().ToString("N")
     $programs = @(
         @{ Name = "ready"; Script = "Invoke-StudioDisplayAutoRepair.ps1"; Files = @() }
         @{ Name = "hdr-off"; Script = "Invoke-StudioDisplayAutoRepair.ps1"; Files = @("hdr-off") }
+        @{ Name = "no-answer"; Script = "Invoke-StudioDisplayAutoRepair.ps1"; Files = @("no-answer") }
         @{ Name = "validate"; Script = "Invoke-StudioDisplayAutoRepair.ps1"; Arguments = "-ValidateOnly"; Files = @("hdr-off") }
+        @{ Name = "validate-no-answer"; Script = "Invoke-StudioDisplayAutoRepair.ps1"; Arguments = "-ValidateOnly"; Files = @("no-answer") }
         @{ Name = "dry-run"; Script = "Repair-StudioDisplayIntegrated.ps1"; Files = @("hdr-off") }
         @{ Name = "busy"; Script = "Repair-StudioDisplayIntegrated.ps1"; Arguments = "-Apply"; Files = @("hdr-off"); Mutex = "$mutexName-held" }
         @{ Name = "stopped"; Script = "Repair-StudioDisplayIntegrated.ps1"; Files = @("hdr-off") }
@@ -194,6 +200,7 @@ if ((Split-Path -Leaf $PSScriptRoot) -like "program check*") {
         $program.Process = Start-Process -FilePath $powershellExe -WindowStyle Hidden -PassThru -ArgumentList @(
             "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$(Join-Path $program.Folder $program.Script)`"", $program.Arguments | Where-Object { $_ })
         $null = $program.Process.Handle
+        $startedPrograms.Add($program.Process)
     }
 
     # --- state files and logs
@@ -340,6 +347,8 @@ if ((Split-Path -Leaf $PSScriptRoot) -like "program check*") {
     Assert-Value "The automatic repair as a program: nothing to do" @{ Exit = 0; Progress = "Succeeded 当前显示状态正常"; Run = "Finished 0 AlreadyReady"; KnownGood = $true } $ran["ready"]
     Assert-Value "The automatic repair as a program: runs the repair and takes over its result" @{ Exit = 0; Progress = "Succeeded 修复完成"; Run = "Finished 0 Ready"; KnownGood = $true; HdrSet = 1 } $ran["hdr-off"]
     Assert-Value "The check without repair changes nothing" @{ Exit = 6; Progress = " "; Run = "  "; KnownGood = $false; HdrSet = 0 } $ran["validate"]
+    Assert-Value "The automatic repair as a program ends when Windows does not tell the state" @{ Exit = 1; Progress = "Failed 修复未完成"; KnownGood = $false; HdrSet = 0 } $ran["no-answer"]
+    Assert-Value "The check without repair ends then, too" @{ Exit = 1; Progress = " "; Run = "  "; KnownGood = $false } $ran["validate-no-answer"]
     Assert-Value "The repair as a program without -Apply changes nothing" @{ Exit = 3; Progress = " "; Run = "  "; HdrSet = 0 } $ran["dry-run"]
     Assert-Value "The repair as a program waits for no other repair" @{ Exit = 8; Progress = "Waiting 另一个修复正在进行"; Run = "  "; HdrSet = 0 } $ran["busy"]
     Assert-Value "The repair as a program ends when it is asked to" @{ Exit = 8; Progress = "Waiting 已经结束这次修复"; Run = "Finished 8 Cancelled"; HdrSet = 0 } $ran["stopped"]

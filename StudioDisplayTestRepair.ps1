@@ -173,9 +173,15 @@ function Invoke-TestWorker {
 }
 
 # --- helpers
+# The real processes of a test. If it ends early, they must not go on without their files.
+$startedPrograms = New-Object System.Collections.Generic.List[System.Diagnostics.Process]
 function Remove-Fixture {
-    # Closes the registry of the test and deletes its folder. A virus scanner, or a program that has just ended, can hold a
-    # file for a moment.
+    # Ends what is still running, closes the registry of the test and deletes its folder. A virus scanner, or a program that
+    # has just ended, can hold a file for a moment.
+    foreach ($program in $startedPrograms) {
+        if (-not $program.HasExited) { $program.Kill() }
+        $program.WaitForExit()
+    }
     $testHive.Dispose()
     for ($attempt = 1; [IO.Directory]::Exists($fixture); $attempt++) {
         try { [IO.Directory]::Delete($fixture, $true) }
