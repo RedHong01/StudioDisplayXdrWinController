@@ -40,6 +40,12 @@
 
 面板是真程序的截图（300%，中英各两张，在 `source\panels\`），其他图都是画出来的。显示器和笔记本是自己画的示意，没有用 Apple 的图。
 
+## 版权
+
+© 2026 Red15。海报、广告、视频，和由它们来的网站、GitHub 用图，保留所有权利，不在 MIT 许可里：可以看，不能拿去改、转发或者卖。图标照仓库的 MIT 许可，因为程序要用；画图的脚本也是。字体是 SIL Open Font License，见下面。
+
+© 2026 Red15. The poster, the ads, the videos, and the website and GitHub pictures made from them are not under the MIT License; all rights are reserved. The icons and the scripts are under it.
+
 ## 尺寸从哪里来
 
 - **有官方说明**：[Instagram](https://www.facebook.com/business/ads-guide/update/image/instagram-feed) 的 4:5 和 9:16，以及 9:16 里上 14%、下 35%、左右 6% 不放字；[公众号](https://developers.weixin.qq.com/doc/subscription/api/draftbox/draftmanage/api_draft_add.html)封面裁成 2.35:1 和 1:1。
