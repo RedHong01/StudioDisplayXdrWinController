@@ -1,5 +1,5 @@
 ﻿{
-  "_": "由原型的 lang.js 导出，文字两边一致；join、comma、unit、wide、noteClick 只有程序用。{0} {1} {2} 用 PowerShell 的 -f 填。{hz} 是读到的刷新率，{pic} 是现在的分辨率，用 .Replace 换。",
+  "_": "最初由原型的 lang.js 导出，后来在这里增补过；join、comma、unit、wide、noteClick 只有程序用。{0} {1} {2} 用 PowerShell 的 -f 填。{hz} 是读到的刷新率，{pic} 是现在的分辨率，用 .Replace 换。",
   "zh-CN": {
     "tag": "zh-CN",
     "cjk": true,
@@ -141,7 +141,7 @@
     },
     "body": {
       "lidTip": "开着盖子修，会多试一种办法。",
-      "auto": "插上显示器、开机或唤醒以后，自动恢复 5K60 和 HDR。关掉以后，要修的时候自己点“修复”。",
+      "auto": "插上显示器、开机或唤醒以后，没有 5K60 或 HDR 就自动去修。关掉以后，要修的时候自己点“修复”。",
       "autoBoth": "两块屏都亮着的时候，只会自动打开 HDR，别的要自己点“修复”。",
       "perm": ["自动修复需要你许可一次", "Windows 会问一次。修的时候屏幕会黑几次，插在显示器上的移动硬盘也会断开。不给也能用，要修的时候自己点“修复”。"],
       "cable": "电脑认得外屏。画面不对时，可以让 Windows 重新找一次，屏幕会闪一下。",
@@ -559,7 +559,7 @@
     },
     "body": {
       "lidTip": "With the lid open, it tries one more way.",
-      "auto": "Brings back 5K60 and HDR by itself when you plug in the display, start Windows or wake the computer. With this off, choose Repair when you need it.",
+      "auto": "Tries to bring back 5K60 and HDR by itself when you plug in the display, start Windows or wake the computer. With this off, choose Repair when you need it.",
       "autoBoth": "While both screens are on, only HDR is turned on by itself. For anything else, choose Repair.",
       "perm": ["Automatic repair needs your permission", "Windows asks once. A repair turns the screen black a few times and disconnects drives on the display. Without it, choose Repair yourself when you need it."],
       "cable": "The computer sees this display. If the picture looks wrong, Windows can look for it again. The screen flickers once.",

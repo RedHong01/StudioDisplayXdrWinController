@@ -31,7 +31,7 @@
   "hud": { "bad": "Nicht geändert" },
   "body": {
     "lidTip": "Bei offenem Laptop wird noch ein Weg versucht.",
-    "auto": "Holt 5K60 und HDR automatisch zurück, wenn Sie den externen Monitor anschließen, Windows starten oder den Computer aufwecken. Ist das aus, wählen Sie bei Bedarf „Reparieren“.",
+    "auto": "Versucht, 5K60 und HDR automatisch zurückzuholen, wenn Sie den externen Monitor anschließen, Windows starten oder den Computer aufwecken. Ist das aus, wählen Sie bei Bedarf „Reparieren“.",
     "autoBoth": "Sind beide Bildschirme an, wird nur HDR automatisch eingeschaltet. Für alles andere wählen Sie „Reparieren“.",
     "perm": ["Automatische Reparatur braucht Ihre Erlaubnis", "Windows fragt einmal. Eine Reparatur macht das Bild mehrmals schwarz und trennt Laufwerke am Monitor. Ohne Erlaubnis wählen Sie bei Bedarf selbst „Reparieren“."],
     "cable": "Der Computer erkennt den Monitor. Stimmt das Bild nicht, kann Windows ihn neu suchen. Das Bild flackert dabei einmal.",
