@@ -62,22 +62,31 @@ foreach ($asset in $assets) {
 }
 
 $notesFile = Join-Path $env:TEMP "StudioDisplayXdrWinController-$tag-notes.md"
-@"
+# Without a byte order mark, which would stand before the first heading of the page. GitHub shows every line break, so a
+# paragraph is one line.
+[IO.File]::WriteAllText($notesFile, @"
 ## Studio Display XDR Win Controller $tag
 
-Open-source PowerShell utilities for Apple Studio Display XDR on Windows 11, version 24H2 or later. Dropline is the short
-name. So far tested on one computer. Studio Display and Studio Display XDR are Apple products. This tool is not affiliated
-with Apple.
+Open-source PowerShell utilities for Apple Studio Display XDR on Windows 11, version 24H2 or later. Dropline is the short name. So far tested on one computer. Studio Display and Studio Display XDR are Apple products. This tool is not affiliated with Apple.
 
 ### Install or update
 
-Download ``Dropline-Setup-$version.exe`` and open it. Windows asks for permission for the automatic repair, and once more if
-an old version runs with administrator rights; the program is then called ``Windows PowerShell``. The file is not signed, so Windows may say that it protected your PC: choose
-``More info``, then ``Run anyway``. While Smart App Control is on, Windows makes no exception and the file cannot be opened.
-To remove it, use ``Installed apps`` in the settings of Windows.
+Download ``Dropline-Setup-$version.exe`` and open it. Windows asks for permission for the automatic repair, and once more if an old version runs with administrator rights; the program is then called ``Windows PowerShell``. The file is not signed, so Windows may say that it protected your PC: choose ``More info``, then ``Run anyway``. While Smart App Control is on, Windows makes no exception and the file cannot be opened.
+
+In the Start menu it is called ``Studio Display``. To remove it, find ``Dropline`` under ``Installed apps`` in the settings of Windows.
 
 ``$ProjectName-v$version.zip`` holds the scripts and the diagnostic tools, with ``README.md`` and ``CHANGELOG.md``.
-"@ | Set-Content -LiteralPath $notesFile -Encoding UTF8
+
+### New
+
+- a setup program that installs, updates, and removes the controller. The installers of earlier versions deleted the auto-start entries of all other programs; this one keeps them
+- a panel that shows computer, cable, picture, HDR, and brightness keys as one line, and where it is broken
+- a window that shows every step of a repair and can end it
+- a brightness of its own for each display, and 1, 2, 5 or 10% for one press of a brightness key
+- German, English, Spanish, French, Korean, Japanese, and simplified and traditional Chinese
+
+Everything else is in [CHANGELOG.md](https://github.com/$Repo/blob/$tag/CHANGELOG.md).
+"@)
 
 # gh reports an unknown tag as an error, and Windows PowerShell would end the script on that output.
 & { $ErrorActionPreference = "Continue"; & $gh api "repos/$Repo/git/refs/tags/$tag" 2>$null | Out-Null }
