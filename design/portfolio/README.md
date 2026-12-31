@@ -1,6 +1,6 @@
 # 悬线 / Dropline：海报和物料
 
-这套物料用的是小工具的新名字：中文「悬线」，英文 Dropline。GitHub 沿用现有的仓库，网址不变；程序和说明书里还是原名 Studio Display XDR Win Controller。
+这套物料用的是小工具的新名字：中文「悬线」，英文 Dropline。安装程序也叫这个名字。GitHub 沿用现有的仓库，网址不变；说明书的标题仍是全名 Studio Display XDR Win Controller。
 
 双击 `index.html` 就能看到全部：海报和广告自己会播，中文、英文各一份，左边可以换语言、暂停。两分钟没人碰它会自己歇着，动一下鼠标接着播。成品都在 `export\`，可以直接用；`source\` 是能改的源文件。
 
@@ -75,4 +75,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File design\portfolio\source\expo
 
 查过：每张图按实际大小看过，没有错字和切掉的字；PDF 用 Windows 自带的引擎打开，和原图一致；六个视频都是 11 秒，抽帧和原画一致；封面、点阵、窄条和整个项目页在网站上查过，从 320 到 2560 像素宽；预览页单独拿出来双击也能开，能点的都点过。
 
-没查：没有真的上传到任何平台，没有打样印刷，视频只在 Edge 里放过，安装包的图标还没有用上。
+没查：没有真的上传到任何平台，没有打样印刷，视频只在 Edge 里放过。
