@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-31
 
 - There is a setup program now, a single file. It installs and updates the
   controller and says with every step what it does. Windows lists the controller
