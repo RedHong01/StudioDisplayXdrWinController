@@ -1808,6 +1808,15 @@ function Get-StudioDisplayPanelHintModel {
     }
 }
 
+# The guide that shows where the icon is. Out: it stands on the taskbar and not behind the ^, where Windows puts a new one.
+function Get-StudioDisplayPanelGuideModel {
+    param([Parameter(Mandatory = $true)][hashtable]$State, [bool]$Out)
+
+    $words = Get-PanelWords $State
+    $title, $text = $words.guide.$(if ($Out) { "out" } else { "in" })
+    @{ title = $title; text = $text; act = $words.guide.ok; icon = Get-StudioDisplayPanelIconKey $State; say = "$title$($words.join)$text"; lang = $State.lang }
+}
+
 # Windows allows 63 characters.
 function Get-StudioDisplayPanelTooltip {
     param([Parameter(Mandatory = $true)][hashtable]$State)

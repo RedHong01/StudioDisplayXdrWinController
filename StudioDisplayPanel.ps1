@@ -1,5 +1,5 @@
-# The panel, the menu and the brightness hint. A view decides nothing: it draws a model of StudioDisplayPanelState.ps1
-# and reports what the user does as -Invoke {param($Do, $Value)}, such as row:hdr, ask:repair, esc or away.
+# The panel, the menu, the brightness hint and the guide to the icon. A view decides nothing: it draws a model of
+# StudioDisplayPanelState.ps1 and reports what the user does as -Invoke {param($Do, $Value)}, such as row:hdr, ask:repair, esc or away.
 #
 #   Initialize-...   makes the window; call it when there is time, and Update-... once after it, so that opening is quick
 #   Show-...         draws a model, puts the window in its place and gives it the keyboard
@@ -13,6 +13,7 @@
 $studioDisplayPanelView = $null
 $studioDisplayMenuView = $null
 $studioDisplayHintView = $null
+$studioDisplayGuideView = $null
 
 # How long each part of the line takes, from the first row to the last: where it comes and where it goes.
 $studioDisplayLineComes = 70, 72, 80, 98, 170
@@ -1021,4 +1022,170 @@ function Set-HintView {
             Start-LookMotion $State.Slide $State.Property $null $State.X 0 143
         }
     }
+}
+
+# --- the guide
+
+# It shows where the icon is and never takes the focus. It goes away after a minute, or when the user has found the place. Hardly
+# anybody sees it twice, so it is made only when it is needed.
+function Initialize-StudioDisplayGuide {
+    $layer = New-LookLayer -Name "Guide" -Templates (Read-LookTemplates "StudioDisplayPanel.xaml") -Invoke { param($Do) if ($Do -eq "guide:close") { Hide-StudioDisplayGuide } } -Draw { param($Layer) Set-GuideView $Layer }
+    $layer.CloseDo = "guide:close"
+    $layer.Leg = 52.0 # from the sheet to the taskbar
+    $layer.High = 0.0
+    $layer.Limit = 60.0 # seconds
+    Add-LookShadow $layer $layer.Parts.Shadow 0 $false
+    $layer.Window.ShowActivated = $false
+    $layer.Window.Focusable = $false
+    [StudioDisplayLook.Native]::AddStyle($layer.Window, 0x08000080) # no focus, not in Alt+Tab
+    [StudioDisplayLook.Native]::WatchScreens($layer.Window, { Hide-StudioDisplayGuide -Now }) # Nobody knows where the icon is now.
+    $layer.Look = { }
+    $layer.Since = New-Object Diagnostics.Stopwatch # since when nobody has read it
+    $layer.Seen = New-Object Diagnostics.Stopwatch
+    $layer.Timer = New-Object Windows.Threading.DispatcherTimer
+    $layer.Timer.Interval = [TimeSpan]::FromMilliseconds(100)
+    $layer.Timer.add_Tick({ Step-GuideTime $studioDisplayGuideView })
+    $script:studioDisplayGuideView = $layer
+}
+
+function Test-StudioDisplayGuideShown { [bool]($studioDisplayGuideView -and $studioDisplayGuideView.Shown) }
+
+# For how many seconds the guide has been there, or was the last time.
+function Get-StudioDisplayGuideTime { if ($studioDisplayGuideView) { $studioDisplayGuideView.Seen.Elapsed.TotalSeconds } else { 0.0 } }
+
+# Near is where Windows says the icon is, in pixels: the icon, or the ^ if it is behind that. Look is called ten times a second as
+# long as the guide is there, so that the tray learns at once that its panel is wanted. Returns whether the guide can point at the
+# icon, which it cannot when the taskbar is not below.
+function Show-StudioDisplayGuide {
+    param([Parameter(Mandatory = $true)][hashtable]$Model, $Near, [scriptblock]$Look = { })
+
+    $screen = Get-LookScreen $Near
+    if (-not $screen.Found -or $Near.Bottom -le $screen.Work.Bottom) { return $false }
+    if (Test-StudioDisplayGuideShown) { return $true }
+    if (-not $studioDisplayGuideView) { Initialize-StudioDisplayGuide }
+    $layer = $studioDisplayGuideView
+    $layer.Near = $Near
+    $layer.Look = $Look
+    $layer.Model = $Model
+    $layer.Scale = $screen.Scale
+    Set-GuideView $layer
+    $parts = $layer.Parts
+    [StudioDisplayLook.Motion]::Stop([StudioDisplayLook.Motion]::Shift($parts.Reveal), [Windows.Media.TranslateTransform]::YProperty)
+    Show-LookLayer $layer $false $false -Place { param($Layer) Set-GuidePlace $Layer }
+    Send-LookGreeting $layer $Model.say
+    # The sheet is uncovered from above, and the line falls on to the taskbar.
+    Start-LookReveal $parts.Reveal "Top" ($layer.High + $layer.Leg) 600 -Beyond 0
+    Start-LookSlide $parts.Reveal -12.0 600
+    Start-GuideKnock @{ Layer = $layer; Turn = $layer.Turn; Left = 3 } 600
+    [void](Test-GuideClicked $layer) # what was pressed before does not count
+    $layer.Since.Restart()
+    $layer.Seen.Restart()
+    $layer.Timer.Start()
+    $true
+}
+
+# Now: without delay, because something else opens or a repair begins.
+function Hide-StudioDisplayGuide {
+    param([switch]$Now)
+
+    $layer = $studioDisplayGuideView
+    if (-not $layer -or -not $layer.Shown) { return }
+    $layer.Timer.Stop()
+    $layer.Seen.Stop()
+    $layer.Quick = [bool]$Now
+    Hide-LookLayer $layer {
+        param($Layer, $Gone, $State)
+        $time = if ($Layer.Quick) { 140 } else { 240 }
+        Start-LookSlide $Layer.Parts.Reveal -8.0 $time -Leaving
+        Start-LookMotion $Layer.Stage ([Windows.UIElement]::OpacityProperty) $null 0.0 0 $time "Leave" -Then $Gone -State $State
+    }
+}
+
+# The square at the end of the line knocks on the taskbar, three times altogether.
+function Start-GuideKnock {
+    param([hashtable]$State, [double]$Wait)
+
+    if (Test-LookStill) { return }
+    $size = [StudioDisplayLook.Motion]::Size($State.Layer.Parts.Square)
+    Start-LookMotion $size ([Windows.Media.ScaleTransform]::ScaleXProperty) 1.7 1.0 $Wait 420
+    Start-LookMotion $size ([Windows.Media.ScaleTransform]::ScaleYProperty) 1.7 1.0 $Wait 420 -State $State -Then {
+        param($State)
+        if ($State.Layer.Shown -and $State.Layer.Turn -eq $State.Turn -and --$State.Left) { Start-GuideKnock $State 700 }
+    }
+}
+
+# Whether the user has clicked the place since the last call.
+function Test-GuideClicked {
+    param([hashtable]$Layer)
+    [StudioDisplayLook.Native]::Pressed() -and $Layer.Near.Contains([Windows.Forms.Cursor]::Position)
+}
+
+function Step-GuideTime {
+    param([hashtable]$Layer)
+
+    # Whoever clicks the place has found it. What opens there then needs the room.
+    if (Test-GuideClicked $Layer) { Hide-StudioDisplayGuide -Now; return }
+    if ($Layer.Parts.Reveal.IsMouseOver) { $Layer.Since.Restart() } # It is being read.
+    if ($Layer.Since.Elapsed.TotalSeconds -ge $Layer.Limit) { Hide-StudioDisplayGuide; return }
+    & $Layer.Look
+}
+
+function Set-GuideView {
+    param([hashtable]$Layer)
+
+    $model = $Layer.Model
+    $fresh = Set-LookLanguage $Layer $model.lang
+    $parts = $Layer.Parts
+    foreach ($pair in @($parts.Title, $model.title), @($parts.Text, $model.text)) {
+        Set-LookText $pair[0] (Join-LookHangul $pair[1])
+        [Windows.Automation.AutomationProperties]::SetName($pair[0], $pair[1]) # without the marks that keep a word on its line
+    }
+    if ($fresh -or -not $parts.Acts.Children.Count) {
+        $parts.Acts.Children.Clear()
+        $link = New-StudioDisplayLink $model.act "guide:close" $false
+        $link.Focusable = $false # A click would take the focus from the window that the user works in.
+        [void]$parts.Acts.Children.Add($link)
+    }
+    # The icon as it stands in the taskbar, so that the user knows what to look for.
+    $pixels = [int][Math]::Round(24 * $Layer.Scale * (Get-LookTextScale))
+    $icon = New-StudioDisplayTrayIcon -Key $model.icon -Size $pixels -Dark:$studioDisplayTheme.Dark
+    try { $picture = [Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon($icon.Handle, [Windows.Int32Rect]::Empty, [Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions()) }
+    finally { $icon.Dispose() }
+    $picture.Freeze()
+    $parts.Icon.Source = $picture
+
+    $wide = if ($Layer.Words.wide) { 340.0 } else { 312.0 }
+    $parts.Sheet.Width = $wide
+    $parts.Sheet.InvalidateMeasure()
+    $parts.Sheet.Measure([Windows.Size]::new($wide + 120, [double]::PositiveInfinity))
+    $Layer.High = [Math]::Ceiling($parts.Sheet.DesiredSize.Height - 60)
+    $parts.Shadow.Height = $Layer.High + 120
+    [void](Set-LookSheets $Layer $wide $Layer.High)
+    Set-GuidePlace $Layer
+}
+
+# The sheet stands in the middle above the place, or as far to the right as the screen allows. The leg always stands on the place.
+function Set-GuidePlace {
+    param([hashtable]$Layer)
+
+    $screen = Get-LookScreen $Layer.Near
+    $work = $screen.Work
+    $zoom = Get-LookTextScale
+    $unit = $zoom * $screen.Scale
+    $wide = $Layer.Wide[0]
+    $spot = $Layer.Near.Left + $Layer.Near.Width / 2
+    $right = [Math]::Min($work.Right - 12 * $screen.Scale, $spot + $wide / 2 * $unit)
+    $right = [Math]::Max($right, $work.Left + $wide * $unit)
+    $foot = 60 + $Layer.High
+    Set-LookPlace $Layer $screen ($wide + 120) ($foot + $Layer.Leg) $zoom ($right + 60 * $unit) $work.Bottom
+
+    $x = 60 + [Math]::Max(25.5, [Math]::Min($wide - 25.5, ($spot - $right) / $unit + $wide)) # in the window, the middle of the line
+    $corner = $foot - 24
+    $parts = $Layer.Parts
+    $put = { param($Part, $Left, $Top, $Size, [switch]$Lying) $Part.Margin = [Windows.Thickness]::new($Left, $Top, 0, 0); if ($Lying) { $Part.Width = $Size } else { $Part.Height = $Size } }
+    & $put $parts.Leg ($x - 14.5) ($foot - 1) ($Layer.Leg + 1)
+    & $put $parts.Down 84 60 ($corner - 60 + 3)
+    & $put $parts.Across 84 $corner ($x - 84 + 1.5) -Lying
+    & $put $parts.Drop ($x - 1.5) $corner ($foot + $Layer.Leg - 14 - $corner)
+    $parts.Square.Margin = [Windows.Thickness]::new($x - 7.5, $foot + $Layer.Leg - 7 - 15, 0, 0)
 }

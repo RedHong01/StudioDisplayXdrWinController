@@ -1,4 +1,4 @@
-<!-- What the panel, the menu and the brightness hint look like; StudioDisplayPanel.ps1 fills them. Every sheet leaves 60
+<!-- What the panel, the menu, the brightness hint and the guide look like; StudioDisplayPanel.ps1 fills them. Every sheet leaves 60
      around it for its shadow and gets its width from Set-LookSheets, because it is not the same in every language. The
      texts, the brushes and the controls come from the theme. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -150,6 +150,32 @@
             <Grid x:Name="ExternalTrack" Margin="24,55,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
           </Grid>
         </Border>
+      </Grid>
+    </Grid>
+  </DataTemplate>
+
+  <!-- The guide shows where the icon is. The line goes down on the left, as in the panel, turns the corner and leaves the sheet
+       above that place, on a leg that stands on the taskbar. Set-GuidePlace knows where the corner and the leg are. -->
+  <DataTemplate x:Key="Guide">
+    <Grid x:Name="Stage">
+      <Grid x:Name="Reveal" HorizontalAlignment="Left" VerticalAlignment="Top">
+        <Grid x:Name="Shadow" VerticalAlignment="Top" IsHitTestVisible="False"/>
+        <Border x:Name="Sheet" Margin="60,60,60,0" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Rule}" BorderThickness="1">
+          <Grid>
+            <TextBlock x:Name="Say" Opacity="0" IsHitTestVisible="False" Width="1" Height="1" HorizontalAlignment="Left" VerticalAlignment="Top" AutomationProperties.LiveSetting="Polite"/>
+            <Image x:Name="Icon" Width="24" Height="24" Margin="0,12,21,0" HorizontalAlignment="Right" VerticalAlignment="Top" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+            <StackPanel Margin="52,11,21,42">
+              <TextBlock x:Name="Title" Style="{DynamicResource Text.Title}" TextWrapping="Wrap" HorizontalAlignment="Left" Margin="0,0,38,3"/>
+              <TextBlock x:Name="Text" Style="{DynamicResource Text.Body}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
+              <Grid x:Name="Acts" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+            </StackPanel>
+          </Grid>
+        </Border>
+        <Border x:Name="Leg" Width="29" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Rule}" BorderThickness="1,0,1,1"/>
+        <Rectangle x:Name="Down" Width="3" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource Strong}" IsHitTestVisible="False"/>
+        <Rectangle x:Name="Across" Height="3" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource Strong}" IsHitTestVisible="False"/>
+        <Rectangle x:Name="Drop" Width="3" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource Strong}" IsHitTestVisible="False"/>
+        <Rectangle x:Name="Square" Width="15" Height="15" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource Strong}" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False"/>
       </Grid>
     </Grid>
   </DataTemplate>

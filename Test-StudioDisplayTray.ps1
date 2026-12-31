@@ -16,7 +16,7 @@ $utf8 = New-Object Text.UTF8Encoding($true)
 # --- stand-ins for what is seen, loaded in the places of the real files
 $shell = @'
 $test = @{
-    Mutexes = @(); Admin = $false; StopWorks = $true; StartWorks = $true; UserAllows = $true; Request = $false
+    Mutexes = @(); Admin = $false; StopWorks = $true; StartWorks = $true; UserAllows = $true; Request = ""; Guide = @{ Points = $true; Time = 9; Look = $null }
     Workers = @{ SystemBrightnessMirror = $true; BrightnessKeyBridge = $true; HdrScreenshotGuard = $true }
     Calls = New-Object System.Collections.Generic.List[string]    # workers, scripts, programs and levels
     Views = New-Object System.Collections.Generic.List[string]    # what the windows are asked for
@@ -29,7 +29,9 @@ $test = @{
 function Get-StudioDisplayWindowsLanguage { "sv-SE", "en-GB" }
 function Initialize-StudioDisplayShell { $test.Views.Add("scaling"); $true }
 function Write-StudioDisplayPanelRequest { param([string]$Root) [IO.File]::WriteAllText("$Root\requested.txt", "") }
-function Read-StudioDisplayPanelRequest { param([string]$Root) $asked = $test.Request; $test.Request = $false; $asked }
+function Test-StudioDisplayPanelRequest { param([string]$Root) [bool]$test.Request }
+function Read-StudioDisplayPanelRequest { param([string]$Root) $asked = "$($test.Request)"; $test.Request = ""; $asked }
+function Test-StudioDisplayTrayIconOut { param($NotifyIcon) [bool]$test.Out }
 function New-StudioDisplayTrayIcon { param([string]$Key, [switch]$Dark, [int]$Size, [int]$Percent) $test.Icon = "$Key$(if ($Dark) { ' dark' })"; $test.IconPercent = $Percent; $test.Drawn++; [System.Drawing.Icon][System.Drawing.SystemIcons]::Application.Clone() }
 function Get-StudioDisplayTrayIconSize { 24 }
 function Get-StudioDisplayTrayIconRect { param($NotifyIcon) New-Object System.Drawing.Rectangle 5000, 5000, 24, 24 }
@@ -84,6 +86,12 @@ function Initialize-StudioDisplayTheme { param([string]$Root, [bool]$Dark, [bool
 function Set-StudioDisplayTheme { param([bool]$Dark, [bool]$HighContrast) $test.Views.Add("theme dark=$Dark") }
 function Close-StudioDisplayWindows { $test.Views.Add("windows closed") }
 function Clear-StudioDisplayWindows { $test.Views.Add("windows cleared") }
+'@
+$guide = @'
+function Test-StudioDisplayGuideShown { [bool]$test.Shown.Guide }
+function Get-StudioDisplayGuideTime { $test.Guide.Time }
+function Show-StudioDisplayGuide { param([hashtable]$Model, $Near, [scriptblock]$Look) $test.Models.Guide = $Model; $test.Guide.Look = $Look; $test.Shown.Guide = $test.Guide.Points; $test.Views.Add("show Guide at $($Near.X)"); $test.Guide.Points }
+function Hide-StudioDisplayGuide { param([switch]$Now) $test.Shown.Guide = $false; $test.Views.Add("hide Guide") }
 '@
 $views = foreach ($view in "Panel", "Menu", "Hint", "RepairWindow") {
     @"
@@ -184,7 +192,7 @@ function Set-Display {
     $script:automation.Notice = ""
     foreach ($pair in (New-StudioDisplayPanelUi).GetEnumerator()) { $ui[$pair.Key] = $pair.Value }
     $ui.lang = "zh-CN"
-    $script:wanted.Clear(); $script:stopping.Clear(); $script:leaveNow = $script:stuckTold = $false; $script:sounding = ""; $script:awayAt = -1.0; $script:keysAskedAt = [DateTime]::MinValue
+    $script:wanted.Clear(); $script:stopping.Clear(); $script:leaveNow = $script:stuckTold = $script:guideWanted = $false; $script:sounding = ""; $script:awayAt = -1.0; $script:keysAskedAt = [DateTime]::MinValue
     $script:brightnessStoppedByUser = $script:screenshotGuardStoppedByUser = $false; $script:brightnessRestoreAttempts = 0; $script:state = $null
     Update-TrayInterface
     $test.Views.Clear()
@@ -229,11 +237,11 @@ function Invoke-TestDriver {
     Assert-Tray "The scaling was settled before the windows were built" "scaling, theme dark=True" (($test.Views | Select-Object -First 2) -join ", ")
     Assert-Tray "Each window is made before anybody opens it and can ask where the icon is, and those that can be opened are drawn once" "make Panel at 5000, draw Panel unseen, make Menu at 5000, draw Menu unseen, make Hint, make RepairWindow, draw RepairWindow unseen" (@($test.Views | Where-Object { $_ -match "^(make|draw)" }) -join ", ")
     Assert-Tray "Somebody looks after the tray from the beginning, and the laptop maker's program is looked for now and then" "StudioDisplayManager.ps1 0 with its icon 1 True" "$($test.Watch) $($test.Quiet) $($script:nextQuietAt -gt 290)"
-    Assert-Tray "The first start is told once" "first FirstNoteSent=True" "$($test.Notices -join ' ') $(Get-Settings FirstNoteSent)"
+    Assert-Tray "At the first start, the guide shows where the icon is" " FirstNoteSent=True show Guide at 5000 The app is in here" "$($test.Notices -join ' ') $(Get-Settings FirstNoteSent) $(@($test.Views -like '*Guide*') -join ' ') $($test.Models.Guide.title)"
     Assert-Tray "The tooltip names the state" "Studio Display`n5K60, HDR on" $notifyIcon.Text
-    $test.Request = $true
+    $test.Request = "panel"
     Wait-Tray -Until { $ui.panel } -Seconds 4
-    Assert-Tray "Started again, it opens the panel" "True" "$($test.Shown.Panel)"
+    Assert-Tray "Started again, it opens the panel, and the guide goes" "True False" "$($test.Shown.Panel) $($test.Shown.Guide)"
     $test.Levels.External = 41
     Wait-Tray -Until { $test.Models.Panel.bright.percent -eq 41 } -Seconds 3
     Assert-Tray "While the panel is open, it follows the levels of both displays" "41 70 True" "$($test.Models.Panel.bright.percent) $($test.Models.Panel.inner.percent) $($levelTimer.Enabled)"
@@ -644,6 +652,45 @@ function Invoke-TestDriver {
     Assert-Tray "A click on it opens the window" "True" "$($test.Shown.RepairWindow)"
     Assert-Tray "Where a notice cannot be clicked, it does not say so" "点这里看还能怎么办。 | 打开面板看还能怎么办。" "$($test.Notice.Text) | $($test.Notice.Plain)"
 
+    # --- the guide to the icon
+    $guided = { "$(@($test.Views | Where-Object { $_ -match 'Guide' }) -join ', ') $($script:guideWanted)" }
+    Set-Display
+    $test.Request = "guide"
+    $asked = "$(Receive-TrayRequest) $(& $guided)"
+    $test.Request = "panel"
+    & $test.Guide.Look
+    Assert-Tray "The setup program asks for the guide, and while that is there, the panel comes at once and takes its place" "False show Guide at 5000 False | show Guide at 5000, hide Guide False True" "$asked | $(& $guided) $($ui.panel)"
+    $told = foreach ($out in $false, $true) { Set-Display; $test.Out = $out; $test.Request = "guide"; $null = Receive-TrayRequest; $test.Models.Guide.text; $test.Shown.Guide = $false }
+    $test.Out = $false
+    Assert-Tray "It says whether the icon is behind the ^ or on the taskbar" "点 ^ 就能看到这个图标。点图标打开面板，也可以把它拖到任务栏上。 | 点这个图标打开面板，点右键有更多。" ($told -join " | ")
+    $waits = foreach ($open in "panel:open", "win:open") { Set-Display; Send-Do $open; $test.Views.Clear(); $test.Request = "guide"; $null = Receive-TrayRequest; & $guided; Send-Do "esc"; & $guided }
+    Assert-Tray "Whoever has opened the panel needs no guide. Behind the repair window it waits" " False,  False,  True, show Guide at 5000 False" ($waits -join ", ")
+    $again = foreach ($time in 2, 9) {
+        Set-Display
+        $test.Shown.Guide = $true
+        $test.Guide.Time = $time
+        $ui.uac = "repair"
+        Update-TrayInterface
+        $ui.uac = ""
+        Update-TrayInterface
+        & $guided
+        $test.Shown.Guide = $false
+    }
+    Assert-Tray "Taken away before it could be read, it comes back" "hide Guide, show Guide at 5000 False | hide Guide False" ($again -join " | ")
+    Set-Display
+    $test.Guide.Points = $false
+    $test.Request = "guide"
+    $null = Receive-TrayRequest
+    $test.Guide.Points = $true
+    Assert-Tray "Where it has nothing to point at, a notice says where the icon is" "first" ($test.Notices -join " ")
+    Set-Display
+    $script:viewsReady = $false
+    $test.Request = "guide"
+    $asked = "$(Receive-TrayRequest) $($test.Request)"
+    $script:viewsReady = $true
+    Assert-Tray "A request stays until the windows are there, so whoever has made it knows when the tray is ready" "False guide" $asked
+    $test.Request = ""
+
     # --- a window that was put aside
     Set-Display
     Send-Do "win:open"
@@ -665,7 +712,7 @@ try {
     foreach ($name in "StudioDisplayProcess.ps1", "StudioDisplayState.ps1", "StudioDisplayRepairStatus.ps1", "StudioDisplaySettings.ps1", "StudioDisplayBackground.ps1", "StudioDisplayAutomation.ps1", "StudioDisplayPanelState.ps1", "StudioDisplayPanel.strings.json") {
         Copy-Item -LiteralPath (Join-Path $SourceRoot $name) -Destination $folder
     }
-    foreach ($pair in @{ Shell = $shell; PanelData = $data; Theme = $theme; Panel = $views[0..2] -join "`n"; RepairWindow = $views[3]; Quiet = ""; Hid = $pc }.GetEnumerator()) { [IO.File]::WriteAllText("$folder\StudioDisplay$($pair.Key).ps1", $pair.Value, $utf8) }
+    foreach ($pair in @{ Shell = $shell; PanelData = $data; Theme = $theme; Panel = ($views[0..2] + $guide) -join "`n"; RepairWindow = $views[3]; Quiet = ""; Hid = $pc }.GetEnumerator()) { [IO.File]::WriteAllText("$folder\StudioDisplay$($pair.Key).ps1", $pair.Value, $utf8) }
     foreach ($name in "Repair-StudioDisplayIntegrated.ps1", "Register-StudioDisplayAutoRepairTask.ps1") { [IO.File]::WriteAllText("$folder\$name", "", $utf8) }
     [IO.File]::WriteAllText("$folder\Driver.ps1", $driver, $utf8)
     $mutexName = "StudioDisplayTrayTest-" + [Guid]::NewGuid().ToString("N")

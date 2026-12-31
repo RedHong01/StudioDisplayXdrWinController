@@ -31,6 +31,8 @@ $setup = @{
     Process = $null; Output = ""; Errors = ""
     TooOld = -not $Remove -and [Environment]::OSVersion.Version.Build -lt 26100 # Before Windows 11 24H2, nobody tells whether HDR is on.
     Asks = $true; StopAsks = $false; NoTask = $false; OtherAccount = $false; NotRunning = $false; Left = @()
+    Waits = $null           # for how long the program has been asked for something, until it takes that
+    Opens = $false          # the user has asked for its panel
     HasDriver = $false; Driver = $false # whether a repair has installed the monitor driver, and whether it goes, too
     Why = ""                # a key of fail, and for "other" what the script has said
     Reason = ""
@@ -121,7 +123,7 @@ function Get-SetupModel {
                 if ($removes) { if ($s.Left.Count) { "left" } elseif ($s.HasDriver -and -not $s.Driver) { "kept" } else { "remove" } }
                 elseif ($s.NotRunning) { "notRunning" } elseif ($s.OtherAccount) { "otherAccount" } elseif ($s.NoTask) { "noTask" } else { "install" })
             $m.second = @{ label = $btn.close; do = "win:close" }
-            if (-not $removes) { $m.primary = @{ label = $btn.open; do = "setup:open" }; $m.links = @(, $log) }
+            if (-not $removes) { $m.primary = @{ label = $btn.open; do = "setup:open"; wait = $s.Opens }; $m.links = @(, $log) }
             elseif ($s.Left.Count) { $m.primary = @{ label = $btn.again; do = "setup:go" } } # for a permission that was refused by mistake
             else { $m.primary = $m.second; $m.second = $null }
         }
@@ -155,7 +157,7 @@ function Set-SetupStep {
 # --- the work
 
 function Start-Setup {
-    $setup.Phase = "run"; $setup.Step = 0; $setup.Said = "check"; $setup.Times = @(); $setup.NoTask = $setup.NotRunning = $setup.OtherAccount = $setup.StopAsks = $false; $setup.Left = @(); $setup.Why = $setup.Reason = ""
+    $setup.Phase = "run"; $setup.Step = 0; $setup.Said = "check"; $setup.Times = @(); $setup.NoTask = $setup.NotRunning = $setup.OtherAccount = $setup.StopAsks = $setup.Opens = $false; $setup.Left = @(); $setup.Why = $setup.Reason = ""; $setup.Waits = $null
     $setup.StepAt = [Diagnostics.Stopwatch]::StartNew()
     $folder = Join-Path ([IO.Path]::GetTempPath()) "StudioDisplaySetup-logs"
     [void][IO.Directory]::CreateDirectory($folder)
@@ -175,8 +177,37 @@ function Start-Setup {
     $clock.Start()
 }
 
+# Asks the program for its panel or for the guide to its icon. It takes that when its windows are built, some seconds after its
+# start; until then this window stays and says that it is at work. Windows lets the panel come to the front because this window is there.
+function Request-SetupShow {
+    param([string]$Show)
+
+    Write-StudioDisplayPanelRequest -Root $installRoot -Show $Show
+    $setup.Opens = $Show -eq "panel"
+    $setup.Waits = [Diagnostics.Stopwatch]::StartNew()
+    $clock.Start()
+}
+
+function Step-SetupRequest {
+    $taken = -not (Test-StudioDisplayPanelRequest -Root $installRoot)
+    if ($taken -or $setup.Waits.Elapsed.TotalSeconds -ge 20) {
+        $clock.Stop()
+        $setup.Waits = $null
+        if ($setup.Opens -and $taken) { Close-Setup; return }
+        if ($setup.Opens) { $setup.Opens = $false; $setup.NotRunning = $true }
+        Complete-Setup
+    }
+    Update-SetupWindow
+}
+
+function Complete-Setup {
+    $setup.Phase = "done"
+    while ($setup.Times.Count -lt 5) { $setup.Times += (Get-Date).ToString("HH:mm") }
+}
+
 # Each line that the script writes says what it has done, so the next step begins.
 function Step-Setup {
+    if ($setup.Waits) { Step-SetupRequest; return }
     $over = $setup.Process.HasExited
     if ($over) { $setup.Process.WaitForExit() } # Its files are open until it has quite ended.
     $text = Read-StudioDisplayConsoleText -Path $setup.Output
@@ -203,9 +234,10 @@ function Step-Setup {
         $code = $setup.Process.ExitCode
         $setup.Left = @([regex]::Matches($text, "(?m)^Left: (.+)$") | ForEach-Object { $_.Groups[1].Value.Trim() })
         if ($code -eq 0 -or ($code -eq 3 -and $setup.Kind -eq "remove")) {
-            $setup.Phase = "done"
             $setup.Exit = 0
-            while ($setup.Times.Count -lt 5) { $setup.Times += (Get-Date).ToString("HH:mm") }
+            # The last step is over when the program is ready and shows where its icon is.
+            if ($setup.Kind -ne "remove" -and -not $setup.NotRunning) { try { Request-SetupShow "guide" } catch { Write-Verbose "The program cannot be asked: $($_.Exception.Message)" } }
+            if (-not $setup.Waits) { Complete-Setup }
         }
         else {
             $problem = Read-StudioDisplayConsoleText -Path $setup.Errors
@@ -236,9 +268,11 @@ function Invoke-Setup {
         "driver:keep" { $setup.Driver = $false; Start-Setup }
         "driver:drop" { $setup.Driver = $true; Start-Setup }
         "setup:open" {
-            try { [void](Start-StudioDisplayScript -Path (Join-Path $installRoot "Start-StudioDisplayManager.ps1") -Arguments "-OpenPanel") } catch { }
-            Close-Setup
-            return
+            try {
+                if (-not (Test-StudioDisplayMutexHeld -Name "StudioDisplayManager")) { [void](Start-StudioDisplayScript -Path (Join-Path $installRoot "Start-StudioDisplayManager.ps1")) }
+                Request-SetupShow "panel"
+            }
+            catch { $setup.NotRunning = $true }
         }
         "log" { Start-Process -FilePath "notepad.exe" -ArgumentList "`"$($setup.Output)`""; return }
         { $_ -in "win:close", "esc" } {

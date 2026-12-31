@@ -7,6 +7,9 @@
   among its installed apps, and `Uninstall` there removes all of it: the files,
   the settings, the task, its entries in Windows, and, if you want, the monitor
   driver that a repair has installed. It needs Windows 11, version 24H2 or later.
+- After the installation, a small sheet above the taskbar points at the `^` behind
+  which Windows puts the icon, or at the icon itself if it stands on the taskbar.
+  It also comes when an account starts the tray for the first time.
 - If you refuse the permission for the automatic repair at an update, the task of
   the earlier version is not used any more.
 - Every window can be seen coming and going, unless Windows is set to show no

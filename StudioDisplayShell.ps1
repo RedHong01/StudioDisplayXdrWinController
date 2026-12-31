@@ -559,6 +559,26 @@ function Get-StudioDisplayTrayIconRect {
     if (-not $place.IsEmpty) { $place }
 }
 
+# Returns whether the icon stands on the taskbar, where the user has dragged it. Windows 11 puts every new one behind the ^, and
+# then it gives the place of the ^ as that of the icon. It keeps this for each program and number; the program is PowerShell here.
+function Test-StudioDisplayTrayIconOut {
+    param([Parameter(Mandatory = $true)][System.Windows.Forms.NotifyIcon]$NotifyIcon, [Microsoft.Win32.RegistryKey]$User = [Microsoft.Win32.Registry]::CurrentUser)
+
+    $number = (Get-StudioDisplayTrayIconName -NotifyIcon $NotifyIcon).Id
+    $all = $User.OpenSubKey("Control Panel\NotifyIconSettings")
+    if (-not $all) { return $false }
+    try {
+        foreach ($name in $all.GetSubKeyNames()) {
+            $one = $all.OpenSubKey($name)
+            if (-not $one) { continue }
+            try { if ("$($one.GetValue("ExecutablePath"))" -like "*\WindowsPowerShell\v1.0\powershell.exe" -and $one.GetValue("UID") -eq $number) { return $one.GetValue("IsPromoted") -eq 1 } }
+            finally { $one.Dispose() }
+        }
+    }
+    finally { $all.Dispose() }
+    $false
+}
+
 # Puts the keyboard focus back on the icon after its panel or menu was closed, and returns whether that worked.
 function Set-StudioDisplayTrayIconFocus {
     param([Parameter(Mandatory = $true)][System.Windows.Forms.NotifyIcon]$NotifyIcon)
@@ -929,28 +949,40 @@ function Grant-StudioDisplayForeground {
     [void][StudioDisplay.Foreground]::AllowSetForegroundWindow($ProcessId)
 }
 
-# Asks the running tray to open the panel; it looks for this file once a second. It is a file and not an event, because a
-# program with normal rights cannot set an event of a tray with administrator rights.
+# Asks the running tray for its panel, or for the guide that shows where its icon is; it looks for this file once a second. It is
+# a file and not an event, because a program with normal rights cannot set an event of a tray with administrator rights.
 function Write-StudioDisplayPanelRequest {
-    param([Parameter(Mandatory = $true)][string]$Root)
+    param([Parameter(Mandatory = $true)][string]$Root, [ValidateSet("panel", "guide")][string]$Show = "panel")
 
     # This comes before the file. The panel would open without the keyboard focus otherwise, and a click beside it would not
     # close it. A tray that has just started may not have written its pid file yet.
-    $tray = Get-StudioDisplayPidFileProcess -Path (Join-Path $Root "StudioDisplayManager.pid")
-    Grant-StudioDisplayForeground -ProcessId $(if ($tray) { $tray.Id } else { -1 })
+    if ($Show -eq "panel") {
+        $tray = Get-StudioDisplayPidFileProcess -Path (Join-Path $Root "StudioDisplayManager.pid")
+        Grant-StudioDisplayForeground -ProcessId $(if ($tray) { $tray.Id } else { -1 })
+    }
     Write-StudioDisplayStateFile -Path (Join-Path $Root "StudioDisplayPanelRequest.json") -State ([ordered]@{
-        Version = 1; UpdatedAt = (Get-Date).ToString("o")
+        Version = 1; UpdatedAt = (Get-Date).ToString("o"); Show = $Show
     })
 }
 
-# Returns true once for every request, unless it is older than 30 seconds: nobody waits for that panel any more.
+# Returns whether the tray has not taken the last request yet. It takes none before its windows are built, some seconds after its
+# start, so a request that is gone also says that the tray is ready.
+function Test-StudioDisplayPanelRequest {
+    param([Parameter(Mandatory = $true)][string]$Root)
+
+    [IO.File]::Exists((Join-Path $Root "StudioDisplayPanelRequest.json"))
+}
+
+# Returns once for every request what it asks for, panel or guide, unless it is older than 30 seconds: nobody waits for that any more.
 function Read-StudioDisplayPanelRequest {
     param([Parameter(Mandatory = $true)][string]$Root)
 
+    if (-not (Test-StudioDisplayPanelRequest -Root $Root)) { return "" }
     $path = Join-Path $Root "StudioDisplayPanelRequest.json"
-    if (-not [IO.File]::Exists($path)) { return $false }
-    $time = Get-StudioDisplayStateTime -State (Read-StudioDisplayStateFile -Path $path)
+    $request = Read-StudioDisplayStateFile -Path $path
+    $time = Get-StudioDisplayStateTime -State $request
     try { [IO.File]::Delete($path) }
-    catch { return $false } # Another program holds it for a moment. It counts when it can be deleted, so that it counts once.
-    [Math]::Abs(((Get-Date) - $time).TotalSeconds) -le 30 # The clock can have been set back.
+    catch { return "" } # Another program holds it for a moment. It counts when it can be deleted, so that it counts once.
+    if ([Math]::Abs(((Get-Date) - $time).TotalSeconds) -gt 30) { return "" } # The clock can have been set back.
+    if ($request.Show -eq "guide") { "guide" } else { "panel" }
 }

@@ -139,6 +139,11 @@
     "hud": {
       "bad": "Non modifié"
     },
+    "guide": {
+      "in": ["L’app se trouve ici", "Cliquez sur ^ pour voir cette icône. Elle ouvre le panneau, et vous pouvez la faire glisser sur la barre des tâches."],
+      "out": ["L’app se trouve ici", "Cliquez sur cette icône pour ouvrir le panneau, ou faites un clic droit pour le menu."],
+      "ok": "Compris"
+    },
     "body": {
       "lidTip": "Si le PC portable est ouvert, une méthode de plus est essayée.",
       "auto": "Essaie de rétablir automatiquement le 5K60 et le HDR au branchement de l’écran externe, au démarrage de Windows et au réveil du PC. Si c’est désactivé, choisissez « Réparer » au besoin.",

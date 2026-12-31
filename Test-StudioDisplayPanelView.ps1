@@ -1330,6 +1330,96 @@ function Test-Hint {
     $box.Close()
 }
 
+# --- the guide to the icon
+
+function Test-Guide {
+    . (Join-Path $SourceRoot "StudioDisplayShell.ps1") # the icon that it shows
+    function Test-GuideClicked { param([hashtable]$Layer) $clicked = $script:guideClicked; $script:guideClicked = $false; $clicked }
+    $script:guideClicked = $false
+    $script:guideLooks = 0
+    $box = New-TestBox
+    $work = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $scale = [StudioDisplayLook.Native]::ScaleAt($work.Left + $work.Width / 2, $work.Top + $work.Height / 2)
+    $place = { param([double]$Middle, [double]$Top = $work.Bottom) New-Object Drawing.Rectangle ([int]($Middle - 16 * $scale)), ([int]$Top), ([int](32 * $scale)), ([int](48 * $scale)) }
+    $model = { param([string]$Language = "zh-CN", [bool]$Out) Get-StudioDisplayPanelGuideModel -State (New-State "" $Language) -Out $Out }
+    $at = $work.Right - 340 * $scale
+    $shown = Show-StudioDisplayGuide -Model (& $model) -Near (& $place $at) -Look { $script:guideLooks++ }
+    $layer = $studioDisplayGuideView
+    Wait-Look 60
+    $style = [TestWindows]::GetLong((Get-Handle $layer), -20).ToInt64()
+    Assert-Same "The guide takes no focus, is not in Alt+Tab and is on top, and its link can be clicked" "True True False 134217856 True" "$shown $($box.Content.IsKeyboardFocused) $($layer.Window.IsActive) $($style -band 0x080000A0) $($layer.Window.Topmost)"
+    Assert-Same "It is read out" (& $model).say $layer.Parts.Say.Text
+
+    # Where the line ends, for every place of the icon: at both ends of the taskbar and in between.
+    $wrong = foreach ($middle in ($work.Left + 40 * $scale), ($work.Left + 300 * $scale), ($work.Left + $work.Width / 2), $at, ($work.Right - 60 * $scale)) {
+        Hide-StudioDisplayGuide -Now
+        [void](Show-StudioDisplayGuide -Model (& $model) -Near (& $place $middle))
+        $layer.Window.UpdateLayout()
+        $parts = $layer.Parts
+        $square = $parts.Square.PointToScreen([Windows.Point]::new(7.5, 15))
+        $foot = $parts.Leg.PointToScreen([Windows.Point]::new($parts.Leg.ActualWidth, $parts.Leg.ActualHeight))
+        $from = $parts.Sheet.PointToScreen([Windows.Point]::new(0, 0))
+        $to = $parts.Sheet.PointToScreen([Windows.Point]::new($parts.Sheet.ActualWidth, $parts.Sheet.ActualHeight))
+        $corner = $parts.Across.PointToScreen([Windows.Point]::new($parts.Across.ActualWidth, 0)).X - $parts.Drop.PointToScreen([Windows.Point]::new(3, 0)).X
+        if ([Math]::Abs($square.X - $middle) -gt 1.5 * $scale -or [Math]::Abs($foot.Y - $work.Bottom) -gt 1 -or $from.X -lt $work.Left -or $to.X -gt $work.Right -or $foot.X -gt $to.X -or [Math]::Abs($corner) -gt 1) { "$middle`: square $square, foot $foot, sheet $from to $to, corner $corner" }
+    }
+    Assert-None "Its line always ends above the icon, and all of it stands on the screen" 5 $wrong
+
+    $all = $others + @("en", "zh-CN")
+    $wrong = foreach ($size in 1.0, 2.25) {
+        $studioDisplayTheme.TextScale = $size
+        foreach ($language in $all) {
+            foreach ($out in $false, $true) {
+                Hide-StudioDisplayGuide -Now
+                [void](Show-StudioDisplayGuide -Model (& $model $language $out) -Near (& $place $at))
+                $layer.Window.UpdateLayout()
+                foreach ($cut in [TestLook]::Cut($layer.Parts.Sheet)) { "[$language $out $size] $cut" }
+                $edges = [StudioDisplayLook.Native]::Where($layer.Window)
+                $from = $layer.Parts.Sheet.PointToScreen([Windows.Point]::new(0, 0))
+                if ($edges.Bottom -ne $work.Bottom -or $from.X -lt $work.Left -or $from.Y -lt $work.Top) { "[$language $out $size] $from, $($edges.Bottom)" }
+                $icon = $layer.Parts.Icon.PointToScreen([Windows.Point]::new(0, 24)).Y; $text = $layer.Parts.Text.PointToScreen([Windows.Point]::new(0, 0)).Y
+                if ($icon -gt $text) { "[$language $out $size] the icon reaches into the text" }
+            }
+        }
+    }
+    $studioDisplayTheme.TextScale = 0
+    Assert-None "It shows every text whole, also with large letters" ($all.Count * 4) $wrong
+
+    Hide-StudioDisplayGuide -Now
+    $none = "$(Show-StudioDisplayGuide -Model (& $model)) $(Show-StudioDisplayGuide -Model (& $model) -Near (& $place $at ($work.Top)))"
+    Assert-Same "It does not come when nobody knows where the icon is, or when the taskbar is not below" "False False False" "$none $(Test-StudioDisplayGuideShown)"
+
+    $show = { [void](Show-StudioDisplayGuide -Model (& $model) -Near (& $place $at) -Look { $script:guideLooks++ }) }
+    Test-Passing $layer $show { Hide-StudioDisplayGuide } "The guide"
+    & $show
+    $link = $layer.Parts.Acts.Children[0]
+    $link.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent, $link))
+    $closed = "$($link.Content.Text) $(Test-StudioDisplayGuideShown)"
+    $script:guideClicked = $true # before it comes
+    & $show
+    Wait-Look 250
+    $closed += " $(Test-StudioDisplayGuideShown)"
+    $script:guideClicked = $true
+    Wait-Look 250
+    Assert-Same "Its link closes it, and so does a click on the place that it points at, but no earlier one" "$((& $model).act) False True False" "$closed $(Test-StudioDisplayGuideShown)"
+    Assert-Timed "It leaves by itself when its time is over. Until then the tray is called several times a second" "True False True" {
+        $layer.Limit = 0.6
+        $script:guideLooks = 0
+        & $show
+        Wait-Look 400
+        "$(Test-StudioDisplayGuideShown)"
+        $looks = $script:guideLooks
+        Wait-Look 500
+        "$(Test-StudioDisplayGuideShown) $($looks -ge 2)"
+        $layer.Limit = 60.0
+    }
+    & $show
+    [TestWindows]::Screens((Get-Handle $layer))
+    Wait-Look 900
+    Assert-Same "When the screens change, nobody knows where the icon is, and it goes" "False True" "$(Test-StudioDisplayGuideShown) $($box.Content.IsKeyboardFocused)"
+    $box.Close()
+}
+
 # --- the repair window
 
 function Test-WindowDrawn {
@@ -1756,7 +1846,7 @@ try {
         "PanelSpoken" { Test-PanelSpoken }
         "WindowDrawn" { Test-WindowDrawn; Test-Hint }
         "WindowUsed" { Test-WindowUsed; Test-WindowEnd }
-        "WindowSpoken" { Test-WindowSpoken }
+        "WindowSpoken" { Test-WindowSpoken; Test-Guide }
     }
     $open = @($studioDisplayTheme.Layers | Where-Object { $_.Shown })
     Set-Still $false

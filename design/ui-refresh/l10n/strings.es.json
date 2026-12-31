@@ -139,6 +139,11 @@
     "hud": {
       "bad": "Ajuste fallido"
     },
+    "guide": {
+      "in": ["La app está aquí dentro", "Haz clic en ^ para ver este icono. El icono abre el panel y puedes arrastrarlo a la barra de tareas."],
+      "out": ["La app está aquí", "Haz clic en este icono para abrir el panel, o con el botón derecho para ver más."],
+      "ok": "Entendido"
+    },
     "body": {
       "lidTip": "Con la tapa abierta se prueba un método más.",
       "auto": "Al conectar la pantalla externa, iniciar Windows o reactivar el equipo, intenta recuperar 5K60 y HDR automáticamente. Si desactivas esto, elige «Reparar» cuando haga falta.",

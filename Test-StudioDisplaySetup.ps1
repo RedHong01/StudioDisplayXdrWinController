@@ -34,7 +34,7 @@ $fixture = Join-Path ([IO.Path]::GetTempPath()) "Studio Display $([char]0x5F20)$
 $source = Join-Path $fixture "source"
 $utf8 = New-Object Text.UTF8Encoding($true)
 $kept = @{}
-foreach ($name in "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "FAKE", "FAKE_PLAN", "FAKE_STOP", "FAKE_REFUSE", "FAKE_PICTURES") { $kept[$name] = [Environment]::GetEnvironmentVariable($name) }
+foreach ($name in "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "FAKE", "FAKE_PLAN", "FAKE_STOP", "FAKE_REFUSE", "FAKE_TAKES", "FAKE_PICTURES") { $kept[$name] = [Environment]::GetEnvironmentVariable($name) }
 $desktop = [IntPtr]::Zero
 $started = @()
 try {
@@ -90,11 +90,14 @@ function Remove-StudioDisplayStartMenuShortcut { Add-Sign "no menu" }
 function Remove-StudioDisplayDesktopEntry { Add-Sign "no desktop" }
 function Remove-StudioDisplayUninstallEntry { Add-Sign "not listed" }
 function Get-StudioDisplayWindowsLanguage { "en-US" }
+# The program takes what it is asked for after some seconds, or at once.
+function Write-StudioDisplayPanelRequest { param([string]$Root, [string]$Show = "panel") Add-Sign "show $Show"; $script:fakeAsked = [DateTime]::UtcNow }
+function Test-StudioDisplayPanelRequest { param([string]$Root) ([DateTime]::UtcNow - $script:fakeAsked).TotalSeconds -lt [double]$env:FAKE_TAKES }
 function Remove-Item { [CmdletBinding()] param([string[]]$LiteralPath, [switch]$Recurse, [switch]$Force) foreach ($path in $LiteralPath) { if ($path -like "HKCU:*") { Add-Sign "no notices" } else { Microsoft.PowerShell.Management\Remove-Item -LiteralPath $path -Recurse:$Recurse -Force:$Force -ErrorAction $ErrorActionPreference } } }
 '@
     Set-Fake "StudioDisplayQuiet.ps1" 'function Restore-StudioDisplayMakerNotice { Add-Sign "notices of others back" }'
     Set-Fake "Stop-StudioDisplayManager.ps1" ". `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; Add-Sign 'stop'; if (`$env:FAKE_STOP -eq '1') { exit 1 }; Write-Host 'Studio Display XDR Win Controller stopped.'; exit 0" -Whole
-    Set-Fake "Start-StudioDisplayManager.ps1" "param([switch]`$OpenPanel) . `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; Add-Sign `"start`$(if (`$OpenPanel) { ' and open' })`"" -Whole
+    Set-Fake "Start-StudioDisplayManager.ps1" "param([switch]`$OpenPanel) . `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; [IO.File]::WriteAllText(`"`$env:FAKE\StudioDisplayManager`", ''); Add-Sign `"start`$(if (`$OpenPanel) { ' and open' })`"" -Whole
     Set-Fake "Register-StudioDisplayAutoRepairTask.ps1" "param(`$TaskName, `$AppName, `$InstallRoot, `$UserSid, [switch]`$Quiet) . `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; if (`$UserSid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { exit 5 }; if (`$env:FAKE -like '*foreign.fake') { exit 6 }; [IO.File]::WriteAllText(`"`$env:FAKE\task`", ''); Add-Sign 'task'" -Whole
     Set-Fake "Remove-StudioDisplayLocalSigningCertificate.ps1" ". `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; Add-Sign 'no certificate'; [IO.File]::Delete(`"`$env:FAKE\certificate`")" -Whole
     Set-Fake "Install-StudioDisplayManager.ps1" "" @{ "    Register-AutoStart`n    Remove-StartupShortcuts" = "    Add-Sign 'autostart'" }
@@ -107,12 +110,19 @@ function Remove-Item { [CmdletBinding()] param([string[]]$LiteralPath, [switch]$
     Set-Fake "StudioDisplaySetup.ps1" "" @{ '$service.GetFolder("\").GetTask("Studio Display XDR Win Controller Auto Repair")' = 'Get-ScheduledTask'
         '"StudioDisplaySetupWindow"' = '"StudioDisplaySetupWindowTest$([IO.Path]::GetFileName($env:FAKE))"'; '"$env:SystemRoot\System32\DriverStore\FileRepository"' = '"$env:FAKE\store"'
         '[Environment]::OSVersion.Version.Build -lt 26100' = '$env:FAKE -like "*older.fake"'
+        '$setup.Waits.Elapsed.TotalSeconds -ge 20' = '$setup.Waits.Elapsed.TotalSeconds -ge $(if ($env:FAKE -like "*never.fake") { 1.5 } else { 20 })'
         '[Windows.Threading.Dispatcher]::Run()' = @'
 $plan = New-Object Collections.Generic.Queue[string] (, [string[]]$env:FAKE_PLAN.Split(";"))
 $hand = New-Object Windows.Threading.DispatcherTimer
 $hand.Interval = [TimeSpan]::FromMilliseconds(100)
 $hand.add_Tick({
     if ($studioDisplayRepairView.Model.name -ne "$($setup.Phase) $($setup.Said)") { return } # It is being drawn just now.
+    $asks = "$($setup.Phase) $([bool]$setup.Waits) $($studioDisplayRepairView.Main.Tag)".Trim()
+    if ($asks -ne $script:askLast) {
+        $script:askLast = $asks
+        [IO.File]::AppendAllText("$env:FAKE\asks.txt", "$asks`r`n")
+        if ($setup.Phase -eq "done") { [IO.File]::WriteAllText("$env:FAKE\text.txt", $studioDisplayRepairView.Model.desc) }
+    }
     $said = "$($setup.Phase) $($setup.Kind) $($setup.Old)|$($studioDisplayRepairView.Model.title)$(if ($studioDisplayRepairView.Model.next) { ' Windows will ask.' })"
     if ($said -ne $script:saidLast -and $setup.Phase -ne "run") {
         $script:saidLast = $said
@@ -123,9 +133,10 @@ $hand.add_Tick({
     }
     if ($setup.Phase -eq "run") { $script:saidLast = "" }
     if ($setup.Phase -eq "run" -and $setup.Said -ne $script:stepLast) { $script:stepLast = $setup.Said; [IO.File]::AppendAllText("$env:FAKE\steps.txt", "$($setup.Said)`r`n") }
-    if ($setup.Phase -eq "run" -or -not $plan.Count) { return }
+    if ($setup.Phase -eq "run" -or $setup.Waits -or -not $plan.Count) { return }
     $do = $plan.Dequeue()
     if ($do -eq "Alt+F4") { $studioDisplayRepairView.Window.Close(); return }
+    if ($do -eq "gone") { [IO.File]::Delete("$env:FAKE\StudioDisplayManager"); return } # The program has been ended meanwhile.
     $control = [StudioDisplayLook.Tree]::Find($studioDisplayRepairView.Parts.Sheet, $do)
     if (-not $control) { [IO.File]::AppendAllText("$env:FAKE\window.txt", "there is no $do`r`n"); Close-Setup; return }
     $control.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent, $control))
@@ -150,7 +161,7 @@ $hand.Start()
         [IO.File]::WriteAllText("$($case.Fake)\pnputil.cmd", "@echo off`r`necho %* >> `"%FAKE%\pnputil.txt`"`r`nif `"%1`"==`"/enum-drivers`" if exist `"%FAKE%\store`" if not exist `"%FAKE%\gone`" (echo Published Name: oem7.inf& echo Original Name: other.inf& echo Published Name: oem77.inf& echo Original Name: studiodisplayxdrbootcampstylemonitor.inf)`r`nif `"%1`"==`"/delete-driver`" echo x > `"%FAKE%\gone`"`r`nexit /b 0`r`n", [Text.Encoding]::ASCII)
         if ($Prepare) { & $Prepare $case }
         $env:LOCALAPPDATA = "$($case.Root)\Local"; $env:APPDATA = "$($case.Root)\Roaming"; $env:TEMP = $env:TMP = "$($case.Root)\Temp"
-        $env:FAKE = $case.Fake; $env:FAKE_PLAN = $Plan; $env:FAKE_STOP = $With.Stop; $env:FAKE_REFUSE = $With.Refuse
+        $env:FAKE = $case.Fake; $env:FAKE_PLAN = $Plan; $env:FAKE_STOP = $With.Stop; $env:FAKE_REFUSE = $With.Refuse; $env:FAKE_TAKES = $With.Takes
         $case.Id = [SetupDesktop]::Start($desktopName, "`"$Program`"")
         $script:started += $case.Id
         $case
@@ -160,7 +171,7 @@ $hand.Start()
         $until = [DateTime]::UtcNow.AddSeconds($Seconds)
         while ([DateTime]::UtcNow -lt $until -and ((Get-Process -Id $Case.Id -ErrorAction SilentlyContinue) -or @(Get-ChildItem -LiteralPath "$($Case.Root)\Temp" -Directory | Where-Object { $_.Name -match "^StudioDisplaySetup-\w{32}$" }).Count)) { Start-Sleep -Milliseconds 200 }
         $read = { param([string]$File) if ([IO.File]::Exists("$($Case.Fake)\$File")) { [IO.File]::ReadAllText("$($Case.Fake)\$File").Trim(" ,`r`n".ToCharArray()) -replace "\r?\n", " / " } else { "" } }
-        $Case.Window = & $read "window.txt"; $Case.Signs = & $read "signs.txt"; $Case.Driver = (& $read "pnputil.txt") -replace " +/ ", " / "; $Case.Text = & $read "text.txt"; $Case.Focus = & $read "focus.txt"; $Case.Steps = & $read "steps.txt"
+        $Case.Window = & $read "window.txt"; $Case.Signs = & $read "signs.txt"; $Case.Driver = (& $read "pnputil.txt") -replace " +/ ", " / "; $Case.Text = & $read "text.txt"; $Case.Focus = & $read "focus.txt"; $Case.Steps = & $read "steps.txt"; $Case.Asks = & $read "asks.txt"
         $Case.Left = @(Get-ChildItem -LiteralPath "$($Case.Root)\Temp" -Directory -Filter "StudioDisplaySetup-*" | Where-Object { $_.Name -ne "StudioDisplaySetup-logs" }).Count
         $Case.All = "$($Case.Window) | $($Case.Signs) | left $($Case.Left)"
     }
@@ -180,9 +191,8 @@ $hand.Start()
     $locked = Start-Case "locked" "setup:go;win:close" { param($Case) & $old $Case; $Case.File = [IO.File]::Open("$($Case.Install)\StudioDisplayManager.ps1", "Open", "Read", "None") }
     foreach ($case in $first, $update, $busy, $stays, $refused, $cancel, $keys, $older, $begins, $foreign, $disabled, $locked) { Complete-Case $case }
     $locked.File.Dispose()
-    for ($try = 0; $try -lt 50 -and $first.Signs -notlike "*start and open"; $try++) { Start-Sleep -Milliseconds 200; Complete-Case $first } # The panel opens after the installer has gone.
     $listed = "listed as Dropline $version"
-    Assert-That "a first installation asks once, brings everything and opens the panel" ($first.All -eq "ask install |Install Dropline Windows will ask. / done install |Dropline is installed | stop,ask,task,menu,desktop,$listed,autostart,start,start and open | left 0") $first.All
+    Assert-That "a first installation asks once, brings everything, shows where the icon is and opens the panel" ($first.All -eq "ask install |Install Dropline Windows will ask. / done install |Dropline is installed | stop,ask,task,menu,desktop,$listed,autostart,start,show guide,show panel | left 0") $first.All
     $have = @(Get-ChildItem -LiteralPath $first.Install -Recurse -File).Count
     Assert-That "its files are there, with the program that removes them and both licences" ($have -gt 60 -and [IO.File]::Exists("$($first.Install)\Uninstall.exe") -and [IO.File]::Exists("$($first.Install)\LICENSE") -and [IO.File]::Exists("$($first.Install)\fonts\OFL.txt")) "$have files"
     Assert-That "it does not speak of an old version that has to be stopped" ($first.Steps -notlike "*stop*") $first.Steps
@@ -191,15 +201,24 @@ $hand.Start()
     Assert-That "whoever gives the password of another account hears what automatic repair needs" ($foreign.Signs -notlike "*task,*" -and $foreign.Text -eq "It does not repair by itself: your own Windows account must be an administrator for that. Everything else works.") "$($foreign.All) $($foreign.Text)"
     Assert-That "for a task that the user has disabled, no question is announced, and the window says that nothing is repaired" ($disabled.Window -eq "ask update 0.1.x|Update to $version / done update 0.1.x|Dropline is installed" -and $disabled.Steps -notlike "*permission*" -and
         $disabled.Signs -notlike "*ask*" -and $disabled.Text -like "It has no permission yet, *") "$($disabled.All) $($disabled.Steps) $($disabled.Text)"
-    Assert-That "an update replaces the files and leaves the settings and the reports" ($update.All -eq "ask update 0.1.x|Update to $version Windows will ask. / done update 0.1.x|Dropline is installed | stop,ask,task,menu,desktop,$listed,autostart,start | left 0" -and
+    Assert-That "an update replaces the files and leaves the settings and the reports" ($update.All -eq "ask update 0.1.x|Update to $version Windows will ask. / done update 0.1.x|Dropline is installed | stop,ask,task,menu,desktop,$listed,autostart,start,show guide | left 0" -and
         [IO.File]::ReadAllText("$($update.Install)\StudioDisplaySettings.json") -eq '{ "KeyStep": 2 }' -and [IO.File]::Exists("$($update.Install)\reports\x.log") -and -not [IO.File]::Exists("$($update.Install)\BrightnessKeyBridge.log") -and (Get-Item -LiteralPath "$($update.Install)\StudioDisplayManager.ps1").Length -gt 1000) $update.All
     Assert-That "nothing changes while a repair is running" ($busy.All -eq "ask update 0.1.x|Update to $version Windows will ask. / failed update 0.1.x|The external display is being repaired |  | left 0" -and [IO.File]::ReadAllText("$($busy.Install)\StudioDisplayManager.ps1") -eq "old") $busy.All
     Assert-That "nor when the old version cannot be stopped" ($stays.All -eq "ask update 0.1.x|Update to $version Windows will ask. / failed update 0.1.x|The present version could not be stopped | stop | left 0" -and [IO.File]::ReadAllText("$($stays.Install)\StudioDisplayManager.ps1") -eq "old") $stays.All
-    Assert-That "without the permission everything else is installed" ($refused.All -eq "ask install |Install Dropline Windows will ask. / done install |Dropline is installed | stop,ask,menu,desktop,$listed,autostart,start | left 0") $refused.All
+    Assert-That "without the permission everything else is installed" ($refused.All -eq "ask install |Install Dropline Windows will ask. / done install |Dropline is installed | stop,ask,menu,desktop,$listed,autostart,start,show guide | left 0") $refused.All
     Assert-That "a file that another program holds is named, and what to do is said in full" ($locked.Window -like "*failed update 0.1.x|A file is in use" -and $locked.Text -eq "StudioDisplayManager.ps1 could not be replaced. Dropline is stopped and only partly updated. Close the program that uses this file, or wait a moment, and try again.") "$($locked.Window) $($locked.Text)"
     Assert-That "the keyboard begins at the harmless button and not at the close box" ($first.Focus -like "ask win:close True*") $first.Focus
     Assert-That "whoever cancels gets nothing" ($cancel.All -eq "ask install |Install Dropline Windows will ask. |  | left 0" -and -not [IO.Directory]::Exists($cancel.Install)) $cancel.All
     Assert-That "Alt+F4 does the same, and nothing of the program stays behind" ($keys.All -eq $cancel.All -and -not (Get-Process -Id $keys.Id -ErrorAction SilentlyContinue)) $keys.All
+
+    # --- the program needs some seconds for its windows, or does not answer at all
+    $slow = Start-Case "slow" "setup:go;setup:open" -With @{ Takes = "1.2" }
+    $never = Start-Case "never" "setup:go;setup:open;win:close" -With @{ Takes = "99" }
+    $ended = Start-Case "ended" "setup:go;gone;setup:open"
+    foreach ($case in $slow, $never, $ended) { Complete-Case $case }
+    Assert-That "the window says that it is installed when the program is ready, and it stays until the panel is there" ($slow.Asks -like "ask False setup:go / run False* / run True / done False setup:open / done True*" -and $slow.Asks -notlike "*done True / done False setup:open*" -and $slow.Signs -like "*,start,show guide,show panel") "$($slow.Asks) | $($slow.Signs)"
+    Assert-That "it does not wait for ever, and then says that the program has not started" ($never.Asks -like "* / run True / done False setup:open / done True / done False setup:open" -and $never.Text -eq "It has not started yet. Choose $([char]0x201C)Open panel$([char]0x201D), or sign in to Windows again.") "$($never.Asks) | $($never.Text)"
+    Assert-That "a program that has been ended meanwhile is started again" ($ended.Signs -match ",start,show guide,(start,show panel|show panel,start)$") $ended.Signs
 
     # --- again, and away. Each of these goes on with a profile from above.
     $keep = { param($From) { param($Case) if ([IO.File]::Exists("$fixture\$From.fake\task")) { Copy-Item -LiteralPath "$fixture\$From.fake\task" -Destination $Case.Fake } }.GetNewClosure() }
@@ -207,8 +226,8 @@ $hand.Start()
     $away = Start-Case "away" "setup:go;win:close" (& $keep "first") -Program "$($first.Install)\Uninstall.exe" -Profile "first"
     $newer = Start-Case "newer" "setup:go;win:close" { param($Case) & (& $keep "update") $Case; [IO.File]::WriteAllText("$($Case.Install)\VERSION", "0.1.99") } -Profile "update"
     foreach ($case in $same, $away, $newer) { Complete-Case $case }
-    Assert-That "the same version can be installed again, and the permission given now" ($same.All -eq "ask same $version|Install $version again Windows will ask. / done same $version|Dropline is installed | stop,ask,task,menu,desktop,$listed,autostart,start | left 0") $same.All
-    Assert-That "with the permission given before, Windows does not ask, and nor does the window say so" ($newer.Steps -notlike "*permission*" -and $newer.All -eq "ask update 0.1.99|Update to $version / done update 0.1.99|Dropline is installed | stop,menu,desktop,$listed,autostart,start | left 0") $newer.All
+    Assert-That "the same version can be installed again, and the permission given now" ($same.All -eq "ask same $version|Install $version again Windows will ask. / done same $version|Dropline is installed | stop,ask,task,menu,desktop,$listed,autostart,start,show guide | left 0") $same.All
+    Assert-That "with the permission given before, Windows does not ask, and nor does the window say so" ($newer.Steps -notlike "*permission*" -and $newer.All -eq "ask update 0.1.99|Update to $version / done update 0.1.99|Dropline is installed | stop,menu,desktop,$listed,autostart,start,show guide | left 0") $newer.All
     $gone = "stop,ask,task deleted,no autostart,no menu,no desktop,not listed,notices of others back,no notices"
     Assert-That "removing it asks once and leaves nothing behind" ($away.All -eq "ask remove |Remove Dropline? Windows will ask. / done remove |Dropline has been removed | $gone | left 0" -and -not [IO.Directory]::Exists("$($away.Root)\Local\StudioDisplayTools") -and -not [IO.Directory]::Exists("$($away.Root)\Temp\StudioDisplaySetup-logs") -and $away.Driver -notlike "*delete*") "$($away.All) $($away.Driver)"
     $store = { param($From) { param($Case) & (& $keep $From) $Case; [IO.File]::WriteAllText("$($Case.Fake)\certificate", ""); [void][IO.Directory]::CreateDirectory("$($Case.Fake)\store\studiodisplayxdrbootcampstylemonitor.inf_amd64_1") }.GetNewClosure() }

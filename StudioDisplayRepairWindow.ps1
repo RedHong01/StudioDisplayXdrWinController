@@ -417,12 +417,12 @@ function Set-RepairFoot {
     $key = "$([bool]$Model.asking)|$(@(foreach ($act in $both) { "$($act.do) $($act.label) $([bool]$act.plain)" }) -join '|')|$(if (-not $both) { $Model.note })"
     if ($Layer.FootKey -ceq $key) {
         if ($moved) { Set-RepairRoom $Layer }
-        if ($Layer.Yes) { Set-LookCommand $Layer.Yes $primary.do ([bool]$primary.wait) }
+        if ($Layer.Main) { Set-LookCommand $Layer.Main $primary.do ([bool]$primary.wait) }
         return
     }
     $first = $null -eq $Layer.FootKey
     $Layer.FootKey = $key
-    $Layer.Yes = $Layer.FootNote = $null
+    $Layer.Yes = $Layer.Main = $Layer.FootNote = $null
     $acts = New-Object Windows.Controls.StackPanel
     $acts.Orientation = "Horizontal"
     $parts.Acts.Children.Clear()
@@ -439,6 +439,7 @@ function Set-RepairFoot {
             $control.VerticalAlignment = "Top"
             $control.Padding = [Windows.Thickness]::new(20, 10, 20, 11)
             $control.Margin = [Windows.Thickness]::new($gap, 0, 0, 0)
+            $Layer.Main = $control
             if ($Model.asking) { $Layer.Yes = $control }
         }
         if ($Model.asking) { [Windows.Automation.AutomationProperties]::SetHelpText($control, $Model.title + $Layer.Words.join + $Model.desc) }

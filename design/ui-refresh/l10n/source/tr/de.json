@@ -29,6 +29,7 @@
     "lumNote": "Gerade nicht lesbar.", "lumNow": "Wird erneut gelesen.", "lumAgain": "Nicht lesbar. Eine Reparatur kann helfen.", "lumFixed": "Trotz Reparatur nicht lesbar. Kabel neu einstecken.", "lumPlug": "Verfügbar nach erneutem Einstecken.", "lumBoot": "Verfügbar nach dem Neustart."
   },
   "hud": { "bad": "Nicht geändert" },
+  "guide": { "in": ["Hier steckt die App", "Ein Klick auf ^ zeigt dieses Symbol. Es öffnet die Übersicht, und Sie können es auf die Taskleiste ziehen."], "out": ["Hier ist die App", "Ein Klick auf dieses Symbol öffnet die Übersicht, ein Rechtsklick das Menü."], "ok": "Verstanden" },
   "body": {
     "lidTip": "Bei offenem Laptop wird noch ein Weg versucht.",
     "auto": "Versucht, 5K60 und HDR automatisch zurückzuholen, wenn Sie den externen Monitor anschließen, Windows starten oder den Computer aufwecken. Ist das aus, wählen Sie bei Bedarf „Reparieren“.",

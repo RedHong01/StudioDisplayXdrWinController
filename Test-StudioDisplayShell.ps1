@@ -433,6 +433,17 @@ $timer.Start()
     $name = Get-StudioDisplayTrayIconName -NotifyIcon $notifyIcon
     Assert-That "the window and the number of a tray icon can be read" ($name.Window -ne [IntPtr]::Zero -and $name.Window -eq $native.Handle -and $name.Id -gt 0) "$($name.Window) $($name.Id)"
     Assert-That "an icon that Windows does not show has no place and gets no focus" ($null -eq (Get-StudioDisplayTrayIconRect -NotifyIcon $notifyIcon) -and -not (Set-StudioDisplayTrayIconFocus -NotifyIcon $notifyIcon))
+    # What Windows keeps of each icon: the program, the number that it has given it, and whether the user has dragged it onto the taskbar.
+    $user = [StudioDisplayTest.Api]::LoadRegistry("$Fixture\icons.dat")
+    $powershell = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
+    $keep = { param([string]$Name, [string]$Path, [int]$Number, $Out) $key = $user.CreateSubKey("Control Panel\NotifyIconSettings\$Name"); $key.SetValue("ExecutablePath", $Path); $key.SetValue("UID", $Number); if ($null -ne $Out) { $key.SetValue("IsPromoted", $Out) }; $key.Dispose() }
+    $out = @(Test-StudioDisplayTrayIconOut -NotifyIcon $notifyIcon -User $user)
+    & $keep "1" "C:\Program Files\Other\other.exe" $name.Id 1
+    & $keep "2" $powershell ($name.Id + 1) 1
+    $out += Test-StudioDisplayTrayIconOut -NotifyIcon $notifyIcon -User $user
+    foreach ($value in $null, 1, 0) { & $keep "3" $powershell $name.Id $value; $out += Test-StudioDisplayTrayIconOut -NotifyIcon $notifyIcon -User $user }
+    $user.Dispose()
+    Assert-That "whether the icon stands on the taskbar comes from what Windows keeps of it, and not of another program or icon" ("$out" -eq "False False False True False") "$out"
     $native.DestroyHandle()
 
     # --- the icon of the program
@@ -585,9 +596,17 @@ $timer.Start()
     $request = Join-Path $root "StudioDisplayPanelRequest.json"
     $granted = New-Object System.Collections.Generic.List[string]
     function Grant-StudioDisplayForeground { param([int]$ProcessId) $granted.Add("$ProcessId $([IO.File]::Exists($request))") }
-    Assert-That "without a request nothing opens" (-not (Read-StudioDisplayPanelRequest -Root $root))
+    Assert-That "without a request nothing opens" ("" -ceq (Read-StudioDisplayPanelRequest -Root $root) -and -not (Test-StudioDisplayPanelRequest -Root $root))
     Write-StudioDisplayPanelRequest -Root $root
-    Assert-That "a request counts once" ((Read-StudioDisplayPanelRequest -Root $root) -eq $true -and -not (Read-StudioDisplayPanelRequest -Root $root) -and -not [IO.File]::Exists($request))
+    $waits = Test-StudioDisplayPanelRequest -Root $root
+    $answers = 1..2 | ForEach-Object { "'$(Read-StudioDisplayPanelRequest -Root $root)' $(Test-StudioDisplayPanelRequest -Root $root)" }
+    Assert-That "a request counts once, and whoever has made it sees that it was taken" ("$waits $answers" -ceq "True 'panel' False '' False" -and -not [IO.File]::Exists($request)) "$waits $answers"
+    $asked = $granted.Count
+    Write-StudioDisplayPanelRequest -Root $root -Show guide
+    $answers = "$(Read-StudioDisplayPanelRequest -Root $root), $($granted.Count - $asked)"
+    foreach ($show in "guide", "panel") { Write-StudioDisplayPanelRequest -Root $root -Show $show }
+    Assert-That "the guide can be asked for, too; it needs no focus, and the panel comes before it" ("$answers, $(Read-StudioDisplayPanelRequest -Root $root)" -ceq "guide, 0, panel") $answers
+    $granted.Clear(); $granted.Add("-1 False")
     Set-Content -LiteralPath (Join-Path $root "StudioDisplayManager.pid") -Value $PID
     Write-StudioDisplayPanelRequest -Root $root
     Assert-That "before the request is there, the tray may take the focus, or any program while the tray is starting" (($granted -join "; ") -eq "-1 False; $PID False") ($granted -join "; ")
@@ -597,12 +616,12 @@ $timer.Start()
     }
     [IO.File]::WriteAllText($request, "{ damaged")
     $answers += "$(Read-StudioDisplayPanelRequest -Root $root) $([IO.File]::Exists($request))"
-    Assert-That "a request that is older than 30 seconds, from the future or damaged is removed" (($answers -join "; ") -eq "True False; False False; False False; True False; False False") ($answers -join "; ")
+    Assert-That "a request that is older than 30 seconds, from the future or damaged is removed" (($answers -join "; ") -ceq "panel False;  False;  False; panel False;  False") ($answers -join "; ")
     Write-StudioDisplayPanelRequest -Root $root
     $lock = New-Object IO.FileStream $request, "Open", "Read", "ReadWrite"
     $locked = Read-StudioDisplayPanelRequest -Root $root
     $lock.Dispose()
-    Assert-That "a request that another program holds for a moment counts later, but still once" ($locked -eq $false -and (Read-StudioDisplayPanelRequest -Root $root) -eq $true -and -not (Read-StudioDisplayPanelRequest -Root $root))
+    Assert-That "a request that another program holds for a moment counts later, but still once" ($locked -ceq "" -and (Read-StudioDisplayPanelRequest -Root $root) -ceq "panel" -and -not (Read-StudioDisplayPanelRequest -Root $root))
     . (Join-Path $SourceRoot "StudioDisplayShell.ps1")
 
     # --- the real starter, with a made-up tray, started just as the entry in the Start menu does it
@@ -624,11 +643,11 @@ $timer.Start()
         "$ended $($process.ExitCode), $($starts.Count) started, open=$(Read-StudioDisplayPanelRequest -Root $root)"
     }
     $seen = Invoke-Starter $link.Arguments
-    Assert-That "the entry in the Start menu starts the tray and has it open the panel" ($seen -eq "True 0, 1 started, open=True") $seen
+    Assert-That "the entry in the Start menu starts the tray and has it open the panel" ($seen -ceq "True 0, 1 started, open=panel") $seen
     $seen = Invoke-Starter $link.Arguments
-    Assert-That "while the tray runs, the entry only opens the panel" ($seen -eq "True 0, 1 started, open=True") $seen
+    Assert-That "while the tray runs, the entry only opens the panel" ($seen -ceq "True 0, 1 started, open=panel") $seen
     $seen = Invoke-Starter $link.Arguments.Replace(" -OpenPanel", "")
-    Assert-That "signing in to Windows does not open it" ($seen -eq "True 0, 1 started, open=False") $seen
+    Assert-That "signing in to Windows does not open it" ($seen -ceq "True 0, 1 started, open=") $seen
 
     # --- a tray that is gone without having left
     $look = { Restore-StudioDisplayTray -Root $root -Seen $table -MutexName $mutex }

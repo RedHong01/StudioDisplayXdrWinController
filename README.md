@@ -79,10 +79,11 @@ once per PC: only the account that gave the permission last has automatic repair
 and that account must be an administrator itself.
 
 Click the icon to open the panel. At first it is behind the `^` at the right end of
-the taskbar; you can drag it out. Or choose `Studio Display` in the Start menu,
-which also starts the controller if it does not run. A right click on the desktop offers the same; Windows 11 shows it under
-`Show more options`, or at once if you hold Shift. From the folder of the release
-ZIP, `Start-StudioDisplayManager.bat` does the same, and
+the taskbar, and after the installation a small sheet points at that place; you can
+drag the icon out. Or choose `Studio Display` in the Start menu, which also starts
+the controller if it does not run. A right click on the desktop offers the same;
+Windows 11 shows it under `Show more options`, or at once if you hold Shift. From
+the folder of the release ZIP, `Start-StudioDisplayManager.bat` does the same, and
 `Stop-StudioDisplayManager.bat` stops it.
 
 It speaks the language of Windows: German, English, Spanish, French, Korean,

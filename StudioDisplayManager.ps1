@@ -282,6 +282,39 @@ function Update-TrayInterface {
     }
     elseif (Test-StudioDisplayRepairWindowShown) { Hide-StudioDisplayRepairWindow }
     $script:windowAsked = $false
+    Update-TrayGuide -State $state
+}
+
+# Shows once where the icon is: after an installation, and when this account starts the tray for the first time. The windows that the
+# user has opened, a question of Windows and a repair come first. If one of them takes the guide away before anybody can have read
+# it, it comes back afterwards.
+function Update-TrayGuide {
+    param([hashtable]$State)
+
+    $found = $ui.panel -or $ui.menu # Whoever opens them knows where the icon is.
+    $busy = $found -or $ui.win -or $ui.uac -or $State.run -or $State.busy -in "boot", "check", "restart"
+    if (Test-StudioDisplayGuideShown) {
+        if (-not $busy) { return }
+        Hide-StudioDisplayGuide -Now
+        $script:guideWanted = -not $found -and (Get-StudioDisplayGuideTime) -lt 5
+    }
+    elseif ($found) { $script:guideWanted = $false }
+    elseif ($script:guideWanted -and -not $busy) {
+        $script:guideWanted = $false
+        $model = Get-StudioDisplayPanelGuideModel -State $State -Out (Test-StudioDisplayTrayIconOut -NotifyIcon $notifyIcon)
+        $shown = Show-StudioDisplayGuide -Model $model -Near (Get-StudioDisplayTrayIconRect -NotifyIcon $notifyIcon) -Look { [void](Receive-TrayRequest) }
+        if (-not $shown) { Send-TrayNotice -Key "first" -State $State } # The taskbar is not below, so there is nothing to point at.
+    }
+}
+
+# Another start of the program asks for the panel, and the setup program for the guide. Returns whether the panel has opened.
+function Receive-TrayRequest {
+    if (-not $script:viewsReady) { return $false }
+    $asked = Read-StudioDisplayPanelRequest -Root $installRoot
+    if ($asked -eq "guide") { $script:guideWanted = $true; Update-TrayInterface }
+    if ($asked -ne "panel") { return $false }
+    Invoke-TrayAction -Do "start"
+    $true
 }
 
 # Hands on what the tray knows to whoever reads and sets the levels.
@@ -320,24 +353,29 @@ function Send-TrayNotices {
             if ($Times -le 2) { if ($script:After -eq "end") { "restarted" } else { "hung" } }
             $script:After = ""
         }
-        # Without its icon the tray has no place for a notice, and a click on this one opens the panel.
-        if (-not $automation.Settings.FirstNoteSent -and $script:viewsReady) {
-            Set-StudioDisplayAutomationSetting -Change @{ FirstNoteSent = $true }
-            "first"
-        }
     )
+    if (-not $automation.Settings.FirstNoteSent -and $script:viewsReady) {
+        Set-StudioDisplayAutomationSetting -Change @{ FirstNoteSent = $true }
+        $script:guideWanted = $true
+    }
     $script:stuckTold = $State.stuck
     $script:noticeSent = $false
     foreach ($key in $keys) {
         # Switching to the simple display mode closes the window, so only the panel can show its end.
         # One that is minimised shows nothing either.
         if (-not $key -or $ui.panel -or ($ui.win -and $key -ne "soft" -and -not (Test-StudioDisplayRepairWindowAside)) -or $script:leaveNow) { continue }
-        $text = Get-StudioDisplayPanelNoticeText -Key $key -State $State
-        $plain = Get-StudioDisplayPanelNoticeText -Key $key -State $State -Click $false
-        $ui.note = $key
-        $script:noticeSent = $true
-        $null = Show-StudioDisplayToast -NotifyIcon $notifyIcon -Title $text.Title -Text $text.Text -PlainText $plain.Text -Key $key -Invoke { param($Do, $Value) Invoke-TrayAction -Do $Do -Value $Value }
+        Send-TrayNotice -Key $key -State $State
     }
+}
+
+function Send-TrayNotice {
+    param([string]$Key, [hashtable]$State)
+
+    $text = Get-StudioDisplayPanelNoticeText -Key $Key -State $State
+    $plain = Get-StudioDisplayPanelNoticeText -Key $Key -State $State -Click $false
+    $ui.note = $Key
+    $script:noticeSent = $true
+    $null = Show-StudioDisplayToast -NotifyIcon $notifyIcon -Title $text.Title -Text $text.Text -PlainText $plain.Text -Key $Key -Invoke { param($Do, $Value) Invoke-TrayAction -Do $Do -Value $Value }
 }
 
 # A repair that the user has started can be heard, because the screen is dark for a part of it.
@@ -556,7 +594,8 @@ function Step-TrayViews {
 # tray has. It takes no longer to open them again.
 function Update-TrayMemory {
     $now = $uptime.Elapsed.TotalSeconds
-    if ($ui.panel -or $ui.menu -or ($ui.win -and -not (Test-StudioDisplayRepairWindowAside)) -or $script:state.run -or (Test-StudioDisplayHintShown)) { $script:nextMemoryAt = $now + 20 }
+    $open = $ui.panel -or $ui.menu -or ($ui.win -and -not (Test-StudioDisplayRepairWindowAside)) -or (Test-StudioDisplayHintShown) -or (Test-StudioDisplayGuideShown)
+    if ($open -or $script:state.run) { $script:nextMemoryAt = $now + 20 }
     elseif ($now -ge $script:nextMemoryAt) {
         $script:nextMemoryAt = [double]::MaxValue
         Clear-StudioDisplayMemory
@@ -613,6 +652,7 @@ $stopping = New-Object Collections.Generic.List[object]
 $state = $null                      # what is shown now, and the facts that it comes from
 $facts = $null
 $viewsReady = $windowAsked = $leaveNow = $stuckTold = $byKeyboard = $noticeSent = $false
+$guideWanted = $false               # the guide to the icon has still to be shown
 $iconShown = $sounding = $lastAutomationError = $levelsShown = ""
 $viewStep = 0
 $viewProblem = ""
@@ -725,7 +765,7 @@ try {
             $script:nextQuietAt = $now + 300
             foreach ($program in Disable-StudioDisplayMakerNotice) { Write-AppLog "The notifications of $program are switched off. They comment on the brightness after every brightness key." }
         }
-        if ($script:viewsReady -and (Read-StudioDisplayPanelRequest -Root $installRoot)) { Invoke-TrayAction -Do "start"; return }
+        if (Receive-TrayRequest) { return }
         # With nothing open and nothing going on, the icon is brought up to date every three seconds.
         if ($due -or $ui.panel -or $ui.menu -or $ui.win -or $ui.uac -or $script:state.run -or $script:state.busy -or $automation.Notice) { Update-TrayInterface }
         if ($script:ShowWindow -and $script:viewsReady -and ($automation.Connection -or $automation.RepairSeen)) {
@@ -736,7 +776,8 @@ try {
         Step-TrayWatch
     })
     $viewTimer = New-Object System.Windows.Forms.Timer
-    $viewTimer.Interval = if ($After) { 300 } else { 2000 } # The first look at the display comes first, unless the user waits.
+    # The first look at the display comes first, unless the user waits: for a tray that was stuck, or for one that has just been installed.
+    $viewTimer.Interval = if ($After -or (Test-StudioDisplayPanelRequest -Root $installRoot)) { 300 } else { 2000 }
     $viewTimer.add_Tick({ Step-TrayViews })
     $viewTimer.Start()
     $timer.Start()
