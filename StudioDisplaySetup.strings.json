@@ -26,7 +26,7 @@
       "removeCheck": ["核对", "看有没有留下什么。"]
     },
     "done": {
-      "install": ["{name} 已经装好", "图标在任务栏右下角的 ^ 里，可以拖出来。"],
+      "install": ["{name} 已经装好", "图标在任务栏右下角的 ^ 里，可以拖出来。开始菜单里它叫 Studio Display。"],
       "noTask": ["{name} 已经装好", "还没有得到许可，所以不会自己修复。以后可以在面板里给。"],
       "otherAccount": ["{name} 已经装好", "它不会自己修复：要你自己的 Windows 帐户是管理员才行。别的功能照常能用。"],
       "notRunning": ["{name} 已经装好", "它还没有启动。点“打开面板”，或者重新登录 Windows。"],
@@ -71,7 +71,7 @@
       "removeCheck": ["Checking again", "Is anything left?"]
     },
     "done": {
-      "install": ["{name} is installed", "Its icon is behind the ^ at the right end of the taskbar. You can drag it out."],
+      "install": ["{name} is installed", "Its icon is behind the ^ at the right end of the taskbar. You can drag it out. In the Start menu it is “Studio Display”."],
       "noTask": ["{name} is installed", "It has no permission yet, so it does not repair by itself. You can give it later in the panel."],
       "otherAccount": ["{name} is installed", "It does not repair by itself: your own Windows account must be an administrator for that. Everything else works."],
       "notRunning": ["{name} is installed", "It has not started yet. Choose “Open panel”, or sign in to Windows again."],
@@ -116,7 +116,7 @@
       "removeCheck": ["核對", "看有沒有留下什麼。"]
     },
     "done": {
-      "install": ["{name} 已經裝好", "圖示在工作列右下角的 ^ 裡，可以拖出來。"],
+      "install": ["{name} 已經裝好", "圖示在工作列右下角的 ^ 裡，可以拖出來。在「開始」功能表裡它叫「Studio Display」。"],
       "noTask": ["{name} 已經裝好", "還沒有得到許可，所以不會自己修復。以後可以在面板裡給。"],
       "otherAccount": ["{name} 已經裝好", "它不會自己修復：要你自己的 Windows 帳戶是系統管理員才行。別的功能照常能用。"],
       "notRunning": ["{name} 已經裝好", "它還沒有啟動。按「開啟面板」，或者重新登入 Windows。"],
@@ -161,7 +161,7 @@
       "removeCheck": ["最終確認をしています", "何か残っていないか確認します。"]
     },
     "done": {
-      "install": ["{name} をインストールしました", "アイコンはタスク バー右端の ^ の中にあります。外へドラッグできます。"],
+      "install": ["{name} をインストールしました", "アイコンはタスク バー右端の ^ の中にあります。外へドラッグできます。スタート メニューでは「Studio Display」です。"],
       "noTask": ["{name} をインストールしました", "まだ許可がないため、自動では修復しません。あとでパネルから許可できます。"],
       "otherAccount": ["{name} をインストールしました", "自動では修復しません。自動修復には、お使いの Windows アカウント自体が管理者である必要があります。ほかの機能は使えます。"],
       "notRunning": ["{name} をインストールしました", "まだ起動していません。「パネルを開く」を押すか、Windows にサインインし直してください。"],
@@ -206,7 +206,7 @@
       "removeCheck": ["최종 확인을 하고 있습니다", "지울 것이 더 있는지 확인합니다."]
     },
     "done": {
-      "install": ["{name}이 설치되었습니다", "아이콘은 작업 표시줄 오른쪽 끝의 ^ 안에 있습니다. 밖으로 끌어낼 수 있습니다."],
+      "install": ["{name}이 설치되었습니다", "아이콘은 작업 표시줄 오른쪽 끝의 ^ 안에 있습니다. 밖으로 끌어낼 수 있습니다. 시작 메뉴에는 “Studio Display”로 표시됩니다."],
       "noTask": ["{name}이 설치되었습니다", "아직 허용하지 않아 자동으로 복구하지 않습니다. 나중에 패널에서 허용할 수 있습니다."],
       "otherAccount": ["{name}이 설치되었습니다", "자동으로 복구하지 않습니다. 그러려면 지금 사용하는 Windows 계정에 Administrator 권한이 있어야 합니다. 다른 기능은 사용할 수 있습니다."],
       "notRunning": ["{name}이 설치되었습니다", "아직 시작되지 않았습니다. “패널 열기”를 누르거나 Windows에 다시 로그인하세요."],
@@ -251,7 +251,7 @@
       "removeCheck": ["Wird abschließend geprüft", "Ist etwas übrig geblieben?"]
     },
     "done": {
-      "install": ["{name} ist installiert", "Das Symbol steckt hinter dem ^ rechts in der Taskleiste. Sie können es herausziehen."],
+      "install": ["{name} ist installiert", "Das Symbol steckt hinter dem ^ rechts in der Taskleiste. Sie können es herausziehen. Im Startmenü heißt die App „Studio Display“."],
       "noTask": ["{name} ist installiert", "Die Erlaubnis fehlt noch, darum repariert die App nicht von selbst. Sie können sie später in der Übersicht erteilen."],
       "otherAccount": ["{name} ist installiert", "Die App repariert nicht von selbst: Dafür muss Ihr eigenes Windows-Konto ein Administratorkonto sein. Alles andere funktioniert."],
       "notRunning": ["{name} ist installiert", "Die App läuft noch nicht. Wählen Sie „Übersicht öffnen“ oder melden Sie sich neu bei Windows an."],
@@ -296,7 +296,7 @@
       "removeCheck": ["Comprobación final", "Que no quede nada."]
     },
     "done": {
-      "install": ["{name} está instalado", "Su icono está en el ^, a la derecha de la barra de tareas. Puedes arrastrarlo fuera."],
+      "install": ["{name} está instalado", "Su icono está en el ^, a la derecha de la barra de tareas. Puedes arrastrarlo fuera. En el menú Inicio se llama «Studio Display»."],
       "noTask": ["{name} está instalado", "Aún no tiene permiso, así que no repara solo. Puedes dárselo más tarde en el panel."],
       "otherAccount": ["{name} está instalado", "No repara solo: para eso, tu propia cuenta de Windows debe ser de administrador. Todo lo demás funciona."],
       "notRunning": ["{name} está instalado", "Todavía no se ha iniciado. Elige «Abrir el panel» o vuelve a iniciar sesión en Windows."],
@@ -320,16 +320,16 @@
     "word": { "install": "Installer", "update": "Mettre à jour", "remove": "Supprimer", "installing": "Installation", "updating": "Mise à jour", "removing": "Suppression", "installed": "Installé", "updated": "À jour", "removed": "Supprimé", "failed": "Échec", "kept": "Non supprimé" },
     "steps": { "install": ["Vérifier", "Arrêter l’ancienne version", "Copier les fichiers", "Autorisation", "Ouvrir"], "remove": ["Vérifier", "Arrêter", "Autorisation", "Supprimer les fichiers", "Dernière vérification"] },
     "ask": {
-      "install": ["Installer {name}", "L’app s’occupe d’un Studio Display XDR externe : 5K60, HDR et luminosité. S’il manque le 5K60 ou le HDR, elle lance d’elle-même une réparation, qui ne réussit pas toujours. Une réparation rend l’écran externe noir plusieurs fois et déconnecte les disques qui y sont branchés."],
+      "install": ["Installer {name}", "L’app s’occupe d’un Studio Display XDR externe : 5K60, HDR et luminosité. S’il manque le 5K60 ou le HDR, elle lance d’elle-même une réparation, qui ne réussit pas toujours. Une réparation rend l’écran externe noir plusieurs fois et déconnecte les disques qui y sont branchés."],
       "old": ["{name} nécessite Windows 11 24H2", "Le Windows de ce PC est plus ancien et n’indique ni le HDR ni la luminosité. Mettez d’abord Windows à jour, puis recommencez l’installation."],
       "update": ["Passer à la version {new}", "La version {old} est installée. Vos réglages sont conservés."],
       "same": ["Réinstaller {new}", "Cette version est déjà installée. Tous les fichiers sont remplacés, vos réglages sont conservés."],
-      "remove": ["Supprimer {name} ?", "L’app, ses réglages et ses journaux sont supprimés, et elle ne démarre plus avec Windows."],
-      "driver": ["Supprimer aussi le pilote de l’écran externe ?", "Une réparation a installé un pilote, avec un certificat, qui garde le 5K60 disponible. Sans lui, la résolution peut baisser."]
+      "remove": ["Supprimer {name} ?", "L’app, ses réglages et ses journaux sont supprimés, et elle ne démarre plus avec Windows."],
+      "driver": ["Supprimer aussi le pilote de l’écran externe ?", "Une réparation a installé un pilote, avec un certificat, qui garde le 5K60 disponible. Sans lui, la résolution peut baisser."]
     },
-    "uac": ["À vous : ", "Windows va vous demander une autorisation. Le programme s’appelle « Windows PowerShell ». Choisissez-y « Oui »."],
+    "uac": ["À vous : ", "Windows va vous demander une autorisation. Le programme s’appelle « Windows PowerShell ». Choisissez « Oui »."],
     "run": {
-      "check": ["Vérification", "Tous les fichiers sont-ils là, et aucune réparation n’est-elle en cours ?"],
+      "check": ["Vérification", "Tous les fichiers sont-ils là, et aucune réparation n’est-elle en cours ?"],
       "stop": ["Arrêt de la version actuelle", "Son icône disparaît un instant, et les touches de luminosité s’arrêtent quelques secondes."],
       "repair": ["L’écran externe est en cours de réparation", "La suite vient après la réparation. Cela peut prendre quelques minutes."],
       "files": ["Copie des fichiers", "Cela prend quelques secondes."],
@@ -338,16 +338,16 @@
       "removeStop": ["Arrêt de {name}", "Son icône disparaît."],
       "removePermission": ["Windows demande une autorisation", "La tâche de réparation automatique ne peut être supprimée qu’avec une autorisation."],
       "removeFiles": ["Suppression des fichiers", "L’app, ses réglages et ses journaux."],
-      "removeCheck": ["Dernière vérification", "Reste-t-il quelque chose ?"]
+      "removeCheck": ["Dernière vérification", "Reste-t-il quelque chose ?"]
     },
     "done": {
-      "install": ["{name} est installé", "L’icône se trouve derrière le ^, à droite de la barre des tâches. Vous pouvez la faire glisser sur la barre."],
+      "install": ["{name} est installé", "L’icône se trouve derrière le ^, à droite de la barre des tâches. Vous pouvez la faire glisser sur la barre. Dans le menu Démarrer, l’app s’appelle « Studio Display »."],
       "noTask": ["{name} est installé", "L’autorisation manque encore, l’app ne répare donc pas d’elle-même. Vous pourrez la donner plus tard dans le panneau."],
-      "otherAccount": ["{name} est installé", "L’app ne répare pas d’elle-même : il faut pour cela que votre propre compte Windows soit administrateur. Tout le reste fonctionne."],
-      "notRunning": ["{name} est installé", "L’app n’a pas encore démarré. Choisissez « Ouvrir le panneau » ou reconnectez-vous à Windows."],
+      "otherAccount": ["{name} est installé", "L’app ne répare pas d’elle-même : il faut pour cela que votre propre compte Windows soit administrateur. Tout le reste fonctionne."],
+      "notRunning": ["{name} est installé", "L’app n’a pas encore démarré. Choisissez « Ouvrir le panneau » ou reconnectez-vous à Windows."],
       "remove": ["{name} est supprimé", "L’app, ses réglages et ses journaux sont supprimés."],
       "kept": ["{name} est supprimé", "Le pilote de l’écran externe et son certificat restent, le 5K60 reste donc disponible."],
-      "left": ["{name} est supprimé", "Certains éléments n’ont pas pu être supprimés : {why}"]
+      "left": ["{name} est supprimé", "Certains éléments n’ont pas pu être supprimés : {why}"]
     },
     "fail": {
       "repair": ["L’écran externe est en cours de réparation", "Attendez la fin de la réparation, puis réessayez."],
