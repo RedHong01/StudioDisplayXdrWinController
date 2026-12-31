@@ -62,7 +62,7 @@ public static class HiddenDesktop {
             if (-not $ended -or -not [IO.File]::Exists($file)) { $results += [pscustomobject]@{ Name = "The part $($run.Name) comes to its end"; Ok = $false; Detail = "$([int]($watch.ElapsedMilliseconds / 1000)) seconds" } }
         }
     }
-    finally { [IO.Directory]::Delete($folder, $true) }
+    finally { foreach ($try in 1..20) { try { [IO.Directory]::Delete($folder, $true); break } catch { [Threading.Thread]::Sleep(250) } } } # A virus scanner, or a program that has just ended, can hold a file for a moment.
 
     $results | Format-Table -Property Name, Ok, Detail -AutoSize -Wrap | Out-String -Width 220 | Write-Output
     $failed = @($results | Where-Object { -not $_.Ok }).Count
@@ -1146,7 +1146,7 @@ function Test-PanelLook {
         [IO.File]::Delete("$folder\NotoSerifKR-SemiBold.ttf")
         Assert-Same "One weight of the Korean font alone is not used" 0 (Get-LookFaces -Folder $folder).Own.Count
     }
-    finally { [IO.Directory]::Delete($folder, $true) }
+    finally { foreach ($try in 1..20) { try { [IO.Directory]::Delete($folder, $true); break } catch { [Threading.Thread]::Sleep(250) } } } # A virus scanner, or a program that has just ended, can hold a file for a moment.
 }
 
 # --- the menu

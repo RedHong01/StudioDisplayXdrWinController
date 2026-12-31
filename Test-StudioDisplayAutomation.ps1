@@ -1726,5 +1726,6 @@ try {
 }
 finally {
     $testHive.Dispose()
-    [IO.Directory]::Delete($fixture, $true)
+    # A virus scanner, or a program that has just ended, can hold a file for a moment.
+    foreach ($try in 1..20) { try { [IO.Directory]::Delete($fixture, $true); break } catch { [Threading.Thread]::Sleep(250) } }
 }

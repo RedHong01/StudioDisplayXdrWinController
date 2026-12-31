@@ -755,7 +755,8 @@ try {
     $results += [pscustomobject]@{ Name = "The log has no unexpected error"; Ok = -not $unexpected; Detail = $unexpected -join "; " }
 }
 finally {
-    [IO.Directory]::Delete($folder, $true)
+    # A virus scanner, or a program that has just ended, can hold a file for a moment.
+    foreach ($try in 1..20) { try { [IO.Directory]::Delete($folder, $true); break } catch { [Threading.Thread]::Sleep(250) } }
 }
 
 $results | Format-Table -Property Name, Ok, Detail -AutoSize -Wrap | Out-String -Width 220 | Write-Output
