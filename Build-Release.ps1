@@ -17,7 +17,6 @@ $rootFiles = @(
     ".gitattributes",
     ".gitignore",
     "CHANGELOG.md",
-    "LICENSE",
     "README.md"
 )
 
@@ -44,6 +43,7 @@ $scriptFiles = @(
     "Install-StudioDisplayManager.ps1",
     "Install-StudioDisplayTools.ps1",
     "Invoke-StudioDisplayAutoRepair.ps1",
+    "LICENSE",
     "Open-StudioDisplayColorTools.ps1",
     "Publish-GitHubRelease.ps1",
     "Refresh-StudioDisplayXdrLink.ps1",

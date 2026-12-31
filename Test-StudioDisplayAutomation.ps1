@@ -37,7 +37,7 @@ function Get-StudioDisplayRepairTask {
     if ($tray.Task -eq "Missing") { return }
     $task = [pscustomobject]@{ State = $tray.Task }
     $task | Add-Member -MemberType ScriptMethod -Name Run -Value {
-        if ($tray.Task -ne "Ready") { throw "The task cannot run." }
+        if ($tray.Task -notin "Ready", "Old") { throw "The task cannot run." }
         $null = Add-TestEvent -InSeconds 1 -Action { Invoke-TestTask }
     } -PassThru
 }
@@ -682,6 +682,10 @@ function Test-Tray {
     $pc.Locked = $false
     Wait-Tray -Minutes 7
     Assert-Tray "Windows never asks for the permission by itself" @{ Children = ""; Repairs = 0; Stage = "TaskUnavailable Stop"; Notices = "" }
+    Start-TrayCase -With (@{ AfterRouterRestart = @($native) } + $hdrClosed)
+    $tray.Task = "Old"
+    Wait-Tray -Minutes 13
+    Assert-Tray "Whoever has refused the permission at an update gets no repair by the task of the earlier version" @{ Repairs = 0; Announced = 0; Stage = "TaskUnavailable Stop" }
     Start-TrayCase -With $hdrClosed
     Wait-Tray -Minutes 5
     Suspend-Pc

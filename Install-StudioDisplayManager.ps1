@@ -31,6 +31,7 @@ $installedFiles = @(
     "HdrScreenshotGuard.ps1",
     "Install-StudioDisplayBootCampStyleMonitorDriver.ps1",
     "Invoke-StudioDisplayAutoRepair.ps1",
+    "LICENSE",
     "Refresh-StudioDisplayXdrLink.ps1",
     "Refresh-StudioDisplayXdrTarget.ps1",
     "Register-StudioDisplayAutoRepairTask.ps1",
@@ -120,8 +121,10 @@ function Assert-CompleteSource {
     }
 }
 
+# Earlier versions had no mutex for a repair, and the present one has it some seconds after its task has begun.
 function Test-RepairRunning {
-    return (Test-StudioDisplayMutexHeld -Name "StudioDisplayXdrTargetRefresh")
+    return (Test-StudioDisplayMutexHeld -Name "StudioDisplayXdrTargetRefresh") -or
+        "$((Get-ScheduledTask -TaskPath '\' -TaskName $repairTaskName -ErrorAction SilentlyContinue).State)" -eq "Running"
 }
 
 function Stop-RunningVersion {
@@ -183,7 +186,7 @@ function Register-RepairTask {
     }
     catch {
         if ($task) {
-            Write-Warning "$appName repair task was not brought up to date: $($_.Exception.Message) The present one stays in use. Approve the change later by running this installer again."
+            Write-Warning "$appName repair task was not brought up to date: $($_.Exception.Message) The present one is not used any more. Approve the change in the panel, or run this installer again."
             return
         }
         Write-Warning "$appName repair task could not be registered: $($_.Exception.Message)"

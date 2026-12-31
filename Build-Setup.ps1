@@ -17,7 +17,7 @@ if (-not (Test-Path -LiteralPath $compiler)) { throw "The C# compiler of Windows
 # What the installer copies stands in its own list, and it needs itself.
 $list = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $SourceFolder "Install-StudioDisplayManager.ps1"), [ref]$null, [ref]$null).Find({
         param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and "$($node.Left)" -eq '$installedFiles' }, $true)
-$files = @(& ([scriptblock]::Create($list.Right.Extent.Text))) + "Install-StudioDisplayManager.ps1", "Install-StudioDisplayTools.ps1", "Remove-StudioDisplayLegacyTools.ps1", "LICENSE"
+$files = @(& ([scriptblock]::Create($list.Right.Extent.Text))) + "Install-StudioDisplayManager.ps1", "Install-StudioDisplayTools.ps1", "Remove-StudioDisplayLegacyTools.ps1"
 
 $work = Join-Path ([IO.Path]::GetTempPath()) "StudioDisplayBuild-$([Guid]::NewGuid().ToString('N'))"
 $payload = Join-Path $work "payload"

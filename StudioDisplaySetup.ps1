@@ -29,6 +29,7 @@ $setup = @{
     Old = ""
     Step = 0; Said = "check"; Times = @(); StepAt = $null
     Process = $null; Output = ""; Errors = ""
+    TooOld = -not $Remove -and [Environment]::OSVersion.Version.Build -lt 26100 # Before Windows 11 24H2, nobody tells whether HDR is on.
     Asks = $true; NoTask = $false; NotRunning = $false; Left = @()
     HasDriver = $false; Driver = $false # whether a repair has installed the monitor driver, and whether it goes, too
     Why = ""                # a key of fail, and for "other" what the script has said
@@ -50,7 +51,7 @@ function Test-SetupPermission {
         $task = $service.GetFolder("\").GetTask("Studio Display XDR Win Controller Auto Repair")
     }
     catch { $task = $null }
-    if ($Remove) { return [bool]$task }
+    if ($Remove) { return $task -or (Test-StudioDisplayDriverCertificate) }
     -not (Test-StudioDisplayRepairTask -Task $task -ScriptPath "$installRoot\Invoke-StudioDisplayAutoRepair.ps1")
 }
 $setup.Asks = Test-SetupPermission
@@ -87,6 +88,12 @@ function Get-SetupModel {
             if ($s.Asks) { $m.next = $setupWords.uac }
             $m.primary = @{ label = $btn.($s.Kind); do = "setup:go" }
             $m.second = @{ label = $btn.cancel; do = "win:close" }
+            if ($s.TooOld) {
+                $m.tone = "act"; $m.asking = $false; $m.next = $null
+                $m.title, $m.desc = $setupWords.ask.old
+                $m.primary = @{ label = $btn.close; do = "win:close" }
+                $m.second = $null
+            }
         }
         "driver" {
             # The second button has the keyboard focus, so it is the one that changes less.
@@ -179,11 +186,14 @@ function Step-Setup {
         @("(repair task deleted\.|repair task was not deleted)", 3, "removeFiles"), @("files deleted\.", 4, "removeCheck")
     }
     else {
-        @("files are complete\.", 1, "stop"), @("(stopped|is not running)\.", 2, "files"), @("files installed in", $(if ($asks) { 3 } else { 4 }), $(if ($asks) { "permission" } else { "open" })),
+        # At the first installation there is no version that has to be stopped.
+        @("files are complete\.", $(if ($setup.Kind -eq "install") { 2 } else { 1 }), $(if ($setup.Kind -eq "install") { "files" } else { "stop" })), @("(stopped|is not running)\.", 2, "files"), @("files installed in", $(if ($asks) { 3 } else { 4 }), $(if ($asks) { "permission" } else { "open" })),
         @("repair task (registered|is already registered|is disabled|was not brought|could not be)", 4, "open")
     }
-    $at = 0, $(if ($setup.Kind -eq "remove") { "removeStop" } else { "check" })
+    $at = if ($setup.Kind -eq "remove") { 1, "removeStop" } else { 0, "check" }
     foreach ($step in $steps) { if ($text -match $step[0]) { $at = $step[1], $step[2] } }
+    # A repair that has begun meanwhile can take minutes.
+    if ($text.LastIndexOf("A display repair has begun.") -gt [Math]::Max($text.LastIndexOf("stopped."), $text.LastIndexOf("is not running."))) { $at[1] = "repair" }
     Set-SetupStep $at[0] $at[1]
     $setup.NoTask = $text -match "repair task (could not be registered|was not brought up to date)"
     $setup.NotRunning = $text -match "is installed but not running"
@@ -200,7 +210,7 @@ function Step-Setup {
             $problem = Read-StudioDisplayConsoleText -Path $setup.Errors
             $setup.Phase = "failed"
             $setup.Exit = 1
-            $setup.Why = if ($problem -match "A display repair is running") { "repair" } elseif ($problem -match "could not be stopped") { "stop" } elseif ($problem -match "is missing next to the installer|is damaged") { "damaged" } elseif ($problem -match "(\S+) could not be replaced") { "held" } else { "other" }
+            $setup.Why = if ($problem -match "A display repair is running") { "repair" } elseif ($problem -match "permission of Windows is missing") { "task" } elseif ($problem -match "could not be stopped") { "stop" } elseif ($problem -match "is missing next to the installer|is damaged") { "damaged" } elseif ($problem -match "(\S+) could not be replaced") { "held" } else { "other" }
             # PowerShell breaks its messages after 120 characters, so of most of them there is only the beginning.
             $setup.Reason = if ($setup.Why -eq "held") { $Matches[1] } else { [string]@($problem -split "\r?\n" | Where-Object { $_ -match "\S" })[0] }
         }

@@ -56,7 +56,16 @@ try {
     $sign = 'function Add-Sign { param([string]$Text) [IO.File]::AppendAllText("$env:FAKE\signs.txt", "$Text,") }'
     Set-Fake "StudioDisplayProcess.ps1" @"
 $sign
-function Test-StudioDisplayMutexHeld { param([string]`$Name) [IO.File]::Exists("`$env:FAKE\`$Name") }
+function Test-StudioDisplayMutexHeld {
+    param([string]`$Name)
+    if (`$env:FAKE_STOP -eq "repair" -and `$Name -eq "StudioDisplayXdrTargetRefresh") {
+        # A repair begins after the first look and takes some seconds.
+        [IO.File]::AppendAllText("`$env:FAKE\looks.txt", ".")
+        return (New-Object IO.FileInfo "`$env:FAKE\looks.txt").Length -in 2..5
+    }
+    [IO.File]::Exists("`$env:FAKE\`$Name")
+}
+function Test-StudioDisplayDriverCertificate { [IO.File]::Exists("`$env:FAKE\certificate") }
 function Test-IsAdministrator { [bool]`$env:FAKE_ELEVATED }
 function Start-StudioDisplayScript {
     param([string]`$Path, [string[]]`$Arguments = @(), [switch]`$Sta, [switch]`$Elevated, [string]`$ErrorPath)
@@ -84,10 +93,10 @@ function Get-StudioDisplayWindowsLanguage { "en-US" }
 function Remove-Item { [CmdletBinding()] param([string[]]$LiteralPath, [switch]$Recurse, [switch]$Force) foreach ($path in $LiteralPath) { if ($path -like "HKCU:*") { Add-Sign "no notices" } else { Microsoft.PowerShell.Management\Remove-Item -LiteralPath $path -Recurse:$Recurse -Force:$Force -ErrorAction $ErrorActionPreference } } }
 '@
     Set-Fake "StudioDisplayQuiet.ps1" 'function Restore-StudioDisplayMakerNotice { Add-Sign "notices of others back" }'
-    Set-Fake "Stop-StudioDisplayManager.ps1" ". `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; Add-Sign 'stop'; if (`$env:FAKE_STOP) { exit 1 }; Write-Host 'Studio Display XDR Win Controller stopped.'; exit 0" -Whole
+    Set-Fake "Stop-StudioDisplayManager.ps1" ". `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; Add-Sign 'stop'; if (`$env:FAKE_STOP -eq '1') { exit 1 }; Write-Host 'Studio Display XDR Win Controller stopped.'; exit 0" -Whole
     Set-Fake "Start-StudioDisplayManager.ps1" "param([switch]`$OpenPanel) . `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; Add-Sign `"start`$(if (`$OpenPanel) { ' and open' })`"" -Whole
     Set-Fake "Register-StudioDisplayAutoRepairTask.ps1" "param(`$TaskName, `$AppName, `$InstallRoot, [switch]`$Quiet) . `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; [IO.File]::WriteAllText(`"`$env:FAKE\task`", ''); Add-Sign 'task'" -Whole
-    Set-Fake "Remove-StudioDisplayLocalSigningCertificate.ps1" ". `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; Add-Sign 'no certificate'" -Whole
+    Set-Fake "Remove-StudioDisplayLocalSigningCertificate.ps1" ". `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; Add-Sign 'no certificate'; [IO.File]::Delete(`"`$env:FAKE\certificate`")" -Whole
     Set-Fake "Install-StudioDisplayManager.ps1" "" @{ "    Register-AutoStart`n    Remove-StartupShortcuts" = "    Add-Sign 'autostart'" }
     Set-Fake "Uninstall-StudioDisplayTools.ps1" "" @{ '(Join-Path $env:SystemRoot "System32\pnputil.exe")' = '"$env:FAKE\pnputil.cmd"' }
     Set-Fake "StudioDisplaySetup.cs" "" @{
@@ -97,6 +106,7 @@ function Remove-Item { [CmdletBinding()] param([string[]]$LiteralPath, [switch]$
     # Presses what the plan says, as soon as the window waits for the user.
     Set-Fake "StudioDisplaySetup.ps1" "" @{ '$service.GetFolder("\").GetTask("Studio Display XDR Win Controller Auto Repair")' = 'Get-ScheduledTask'
         '"StudioDisplaySetupWindow"' = '"StudioDisplaySetupWindowTest$([IO.Path]::GetFileName($env:FAKE))"'; '"$env:SystemRoot\System32\DriverStore\FileRepository"' = '"$env:FAKE\store"'
+        '[Environment]::OSVersion.Version.Build -lt 26100' = '$env:FAKE -like "*older.fake"'
         '[Windows.Threading.Dispatcher]::Run()' = @'
 $plan = New-Object Collections.Generic.Queue[string] (, [string[]]$env:FAKE_PLAN.Split(";"))
 $hand = New-Object Windows.Threading.DispatcherTimer
@@ -137,7 +147,7 @@ $hand.Start()
         param([string]$Name, [string]$Plan, [scriptblock]$Prepare, [string]$Program = $setup.FullName, [hashtable]$With = @{}, [string]$Profile = $Name)
         $case = @{ Name = $Name; Root = "$fixture\$Profile"; Fake = "$fixture\$Name.fake"; Install = "$fixture\$Profile\Local\StudioDisplayTools\StudioDisplayManager" }
         foreach ($folder in "$($case.Root)\Local", "$($case.Root)\Roaming", "$($case.Root)\Temp", $case.Fake) { [void][IO.Directory]::CreateDirectory($folder) }
-        [IO.File]::WriteAllText("$($case.Fake)\pnputil.cmd", "@echo off`r`necho %* >> `"%FAKE%\pnputil.txt`"`r`nif `"%1`"==`"/enum-drivers`" if not exist `"%FAKE%\gone`" (echo Published Name: oem7.inf& echo Original Name: other.inf& echo Published Name: oem77.inf& echo Original Name: studiodisplayxdrbootcampstylemonitor.inf)`r`nif `"%1`"==`"/delete-driver`" echo x > `"%FAKE%\gone`"`r`nexit /b 0`r`n", [Text.Encoding]::ASCII)
+        [IO.File]::WriteAllText("$($case.Fake)\pnputil.cmd", "@echo off`r`necho %* >> `"%FAKE%\pnputil.txt`"`r`nif `"%1`"==`"/enum-drivers`" if exist `"%FAKE%\store`" if not exist `"%FAKE%\gone`" (echo Published Name: oem7.inf& echo Original Name: other.inf& echo Published Name: oem77.inf& echo Original Name: studiodisplayxdrbootcampstylemonitor.inf)`r`nif `"%1`"==`"/delete-driver`" echo x > `"%FAKE%\gone`"`r`nexit /b 0`r`n", [Text.Encoding]::ASCII)
         if ($Prepare) { & $Prepare $case }
         $env:LOCALAPPDATA = "$($case.Root)\Local"; $env:APPDATA = "$($case.Root)\Roaming"; $env:TEMP = $env:TMP = "$($case.Root)\Temp"
         $env:FAKE = $case.Fake; $env:FAKE_PLAN = $Plan; $env:FAKE_STOP = $With.Stop; $env:FAKE_REFUSE = $With.Refuse
@@ -163,14 +173,19 @@ $hand.Start()
     $refused = Start-Case "refused" "setup:go;win:close" -With @{ Refuse = "1" }
     $cancel = Start-Case "cancel" "win:close"
     $keys = Start-Case "keys" "Alt+F4"
+    $older = Start-Case "older" "win:close"
+    $begins = Start-Case "begins" "setup:go;win:close" $old -With @{ Stop = "repair" }
     $locked = Start-Case "locked" "setup:go;win:close" { param($Case) & $old $Case; $Case.File = [IO.File]::Open("$($Case.Install)\StudioDisplayManager.ps1", "Open", "Read", "None") }
-    foreach ($case in $first, $update, $busy, $stays, $refused, $cancel, $keys, $locked) { Complete-Case $case }
+    foreach ($case in $first, $update, $busy, $stays, $refused, $cancel, $keys, $older, $begins, $locked) { Complete-Case $case }
     $locked.File.Dispose()
     for ($try = 0; $try -lt 50 -and $first.Signs -notlike "*start and open"; $try++) { Start-Sleep -Milliseconds 200; Complete-Case $first } # The panel opens after the installer has gone.
     $listed = "listed as Dropline $version"
     Assert-That "a first installation asks once, brings everything and opens the panel" ($first.All -eq "ask install |Install Dropline Windows will ask. / done install |Dropline is installed | stop,ask,task,menu,desktop,$listed,autostart,start,start and open | left 0") $first.All
     $have = @(Get-ChildItem -LiteralPath $first.Install -Recurse -File).Count
-    Assert-That "its files are there, with the program that removes them" ($have -gt 60 -and [IO.File]::Exists("$($first.Install)\Uninstall.exe") -and [IO.File]::Exists("$($first.Install)\fonts\OFL.txt")) "$have files"
+    Assert-That "its files are there, with the program that removes them and both licences" ($have -gt 60 -and [IO.File]::Exists("$($first.Install)\Uninstall.exe") -and [IO.File]::Exists("$($first.Install)\LICENSE") -and [IO.File]::Exists("$($first.Install)\fonts\OFL.txt")) "$have files"
+    Assert-That "it does not speak of an old version that has to be stopped" ($first.Steps -notlike "*stop*") $first.Steps
+    Assert-That "on a Windows that does not tell about HDR nothing is installed" ($older.All -eq "ask install |Dropline needs Windows 11 24H2 |  | left 0" -and -not [IO.Directory]::Exists($older.Install)) $older.All
+    Assert-That "a repair that begins meanwhile is waited for, and the window says so" ($begins.Window -like "*done update 0.1.x|Dropline is installed" -and $begins.Steps -like "*repair*" -and $begins.Signs -like "stop,stop,*") "$($begins.All) | $($begins.Steps)"
     Assert-That "an update replaces the files and leaves the settings and the reports" ($update.All -eq "ask update 0.1.x|Update to $version Windows will ask. / done update 0.1.x|Dropline is installed | stop,ask,task,menu,desktop,$listed,autostart,start | left 0" -and
         [IO.File]::ReadAllText("$($update.Install)\StudioDisplaySettings.json") -eq '{ "KeyStep": 2 }' -and [IO.File]::Exists("$($update.Install)\reports\x.log") -and -not [IO.File]::Exists("$($update.Install)\BrightnessKeyBridge.log") -and (Get-Item -LiteralPath "$($update.Install)\StudioDisplayManager.ps1").Length -gt 1000) $update.All
     Assert-That "nothing changes while a repair is running" ($busy.All -eq "ask update 0.1.x|Update to $version Windows will ask. / failed update 0.1.x|The display is being repaired |  | left 0" -and [IO.File]::ReadAllText("$($busy.Install)\StudioDisplayManager.ps1") -eq "old") $busy.All
@@ -190,24 +205,26 @@ $hand.Start()
     Assert-That "the same version can be installed again, and the permission given now" ($same.All -eq "ask same $version|Install $version again Windows will ask. / done same $version|Dropline is installed | stop,ask,task,menu,desktop,$listed,autostart,start | left 0") $same.All
     Assert-That "with the permission given before, Windows does not ask, and nor does the window say so" ($newer.Steps -notlike "*permission*" -and $newer.All -eq "ask update 0.1.99|Update to $version / done update 0.1.99|Dropline is installed | stop,menu,desktop,$listed,autostart,start | left 0") $newer.All
     $gone = "stop,ask,task deleted,no autostart,no menu,no desktop,not listed,notices of others back,no notices"
-    Assert-That "removing it asks once and leaves nothing behind" ($away.All -eq "ask remove |Remove Dropline? Windows will ask. / done remove |Dropline has been removed | $gone | left 0" -and -not [IO.Directory]::Exists("$($away.Root)\Local\StudioDisplayTools") -and -not [IO.Directory]::Exists("$($away.Root)\Temp\StudioDisplaySetup-logs") -and $away.Driver -eq "/enum-drivers") "$($away.All) $($away.Driver)"
-    $store = { param($From) { param($Case) & (& $keep $From) $Case; [void][IO.Directory]::CreateDirectory("$($Case.Fake)\store\studiodisplayxdrbootcampstylemonitor.inf_amd64_1") }.GetNewClosure() }
-    # The first answer to Windows is No, so everything else goes. Then it is asked again.
+    Assert-That "removing it asks once and leaves nothing behind" ($away.All -eq "ask remove |Remove Dropline? Windows will ask. / done remove |Dropline has been removed | $gone | left 0" -and -not [IO.Directory]::Exists("$($away.Root)\Local\StudioDisplayTools") -and -not [IO.Directory]::Exists("$($away.Root)\Temp\StudioDisplaySetup-logs") -and $away.Driver -notlike "*delete*") "$($away.All) $($away.Driver)"
+    $store = { param($From) { param($Case) & (& $keep $From) $Case; [IO.File]::WriteAllText("$($Case.Fake)\certificate", ""); [void][IO.Directory]::CreateDirectory("$($Case.Fake)\store\studiodisplayxdrbootcampstylemonitor.inf_amd64_1") }.GetNewClosure() }
+    # The first answer to Windows is No, so nothing is removed. Then it is asked again.
     $driver = Start-Case "driver" "setup:go;driver:drop;setup:go;win:close" (& $store "update") -Program "$($update.Install)\Uninstall.exe" -Profile "update" -With @{ Refuse = "once" }
     $stay = Start-Case "stay" "setup:go;driver:keep;win:close" (& $store "same") -Program "$($same.Install)\Uninstall.exe" -Profile "refused"
     foreach ($case in $driver, $stay) { Complete-Case $case }
-    Assert-That "the driver is only removed on request, and only this one, and what was refused can be done again" ($driver.Window -eq "ask remove |Remove Dropline? Windows will ask. / driver remove |Remove the monitor driver, too? / done remove |Dropline has been removed / done remove |Dropline has been removed" -and
-        $driver.Signs -eq "stop,ask,no autostart,no menu,no desktop,not listed,notices of others back,no notices,$($gone.Replace("task deleted,", "task deleted,no certificate,"))" -and $driver.Text -eq "The app, its settings and its logs are deleted." -and
-        $driver.Driver -eq "/enum-drivers / /enum-drivers / /delete-driver oem77.inf /uninstall / /enum-drivers" -and -not [IO.Directory]::Exists("$($driver.Root)\Local\StudioDisplayTools")) "$($driver.All) $($driver.Driver) $($driver.Text)"
+    Assert-That "without the permission nothing is removed, and with it the driver, too, but only on request and only this one" ($driver.Window -eq "ask remove |Remove Dropline? Windows will ask. / driver remove |Remove the monitor driver, too? / failed remove |Dropline is still installed / done remove |Dropline has been removed" -and
+        $driver.Signs -eq "stop,ask,$($gone.Replace("task deleted,", "task deleted,no certificate,"))" -and $driver.Text -eq "The app, its settings and its logs are deleted." -and
+        ([regex]::Matches($driver.Driver, "/delete-driver [^/]+/uninstall").Value.Trim() -join ", ") -eq "/delete-driver oem77.inf /uninstall" -and -not [IO.Directory]::Exists("$($driver.Root)\Local\StudioDisplayTools")) "$($driver.All) $($driver.Driver) $($driver.Text)"
     Assert-That "a driver that stays is named, and the keyboard begins at the button that keeps it" ($stay.Text -eq "The monitor driver and its certificate stay, so 5K60 remains available." -and $stay.Driver -notlike "*delete*" -and $stay.Focus -like "*driver driver:keep True*") "$($stay.All) $($stay.Driver) $($stay.Text) $($stay.Focus)"
     $again = Start-Case "again" "setup:go;win:close"
     Complete-Case $again
     $file = [IO.File]::Open("$($again.Install)\VERSION", "Open", "Read", "None")
     try {
-        $held = Start-Case "held" "setup:go;win:close" (& $keep "again") -Program "$($again.Install)\Uninstall.exe" -Profile "again"
+        # Windows trusts a certificate whose driver is not there.
+        $held = Start-Case "held" "setup:go;win:close" { param($Case) & (& $keep "again") $Case; [IO.File]::WriteAllText("$($Case.Fake)\certificate", "") } -Program "$($again.Install)\Uninstall.exe" -Profile "again"
         Complete-Case $held 60
     }
     finally { $file.Dispose() }
+    Assert-That "a certificate whose driver is gone goes, too, without a question" ($held.Signs -like "stop,ask,task deleted,no certificate,*" -and $held.Window -notlike "*driver*") "$($held.Window) $($held.Signs)"
     Assert-That "what cannot be deleted is named" ($held.Window -like "*done remove |Dropline has been removed" -and $held.Text -like "Some things could not be deleted: *StudioDisplayTools" -and [IO.File]::Exists("$($again.Install)\VERSION")) "$($held.All) $($held.Text)"
 }
 catch { Assert-That "the test runs to its end" $false "$($_.Exception.Message) $($_.ScriptStackTrace)" }

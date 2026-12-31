@@ -193,6 +193,12 @@ function Test-StudioDisplayRepairTask {
     return ($minutes -eq 0 -or $minutes -ge 15)
 }
 
+# Whether Windows trusts the certificate with which a repair on this PC has signed the monitor driver.
+function Test-StudioDisplayDriverCertificate {
+    @(Get-ChildItem -Path "Cert:\LocalMachine\Root", "Cert:\LocalMachine\TrustedPublisher" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Subject -eq "CN=StudioDIsplayWithWindows Local Driver Signing" }).Count -gt 0
+}
+
 # The tray's background workers. Each one holds its mutex for as long as it runs, so the mutex answers whether
 # it is running. The pid file only helps to find the process again when it has to be stopped.
 $StudioDisplayWorkers = @{

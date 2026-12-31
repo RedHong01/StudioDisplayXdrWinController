@@ -418,7 +418,9 @@ function Get-LocalCodeSigningCertificate {
         [string]$Subject
     )
 
-    $stores = @("Cert:\LocalMachine\My", "Cert:\CurrentUser\My")
+    # With administrator rights this certificate becomes a trusted root of the PC. One whose private key any program of the
+    # user can read must not.
+    $stores = if (Test-IsAdministrator) { "Cert:\LocalMachine\My" } else { "Cert:\CurrentUser\My" }
     foreach ($store in $stores) {
         $certificate = Get-ChildItem -Path $store -ErrorAction SilentlyContinue |
             Where-Object {

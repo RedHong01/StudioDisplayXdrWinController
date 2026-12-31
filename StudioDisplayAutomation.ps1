@@ -1058,6 +1058,8 @@ function Start-StudioDisplayRepairTask {
     $task = Get-StudioDisplayRepairTask
     try {
         if (-not $task) { throw "It is not registered." }
+        # Whoever refuses the permission at an update still has the task of the earlier version. That one must not go on.
+        if (-not (Test-StudioDisplayRepairTask -Task $task -ScriptPath (Join-Path $automation.Root "Invoke-StudioDisplayAutoRepair.ps1"))) { throw "It is disabled or comes from an earlier version." }
         [void]$task.Run($null)
         return $true
     }

@@ -24,13 +24,15 @@ function Test-RepairRunning {
 function Stop-RunningVersion {
     & (Join-Path $PSScriptRoot "Stop-StudioDisplayManager.ps1")
     if ($LASTEXITCODE -eq 0) { return }
-    # After a refused approval only the parts with administrator rights still run.
-    $starterPath = Join-Path $installRoot "Start-StudioDisplayManager.ps1"
-    if ($trayRan -and [IO.File]::Exists($starterPath) -and -not (Test-StudioDisplayMutexHeld -Name "StudioDisplayManager")) {
-        try { & $starterPath }
-        catch { Write-Warning $_.Exception.Message }
-    }
+    Start-StoppedTray # After a refused approval only the parts with administrator rights still run.
     throw "The running version could not be stopped, so nothing was removed."
+}
+
+function Start-StoppedTray {
+    $starterPath = Join-Path $installRoot "Start-StudioDisplayManager.ps1"
+    if (-not $trayRan -or -not [IO.File]::Exists($starterPath) -or (Test-StudioDisplayMutexHeld -Name "StudioDisplayManager")) { return }
+    try { & $starterPath }
+    catch { Write-Warning $_.Exception.Message }
 }
 
 # --- what needs administrator rights: the tasks, the driver and its certificate
@@ -58,12 +60,13 @@ function Remove-AdministratorParts {
         try { $task | Unregister-ScheduledTask -Confirm:$false }
         catch { $left.Add("$($task.TaskName): $($_.Exception.Message)") }
     }
-    if (-not $RemoveDriver) { return }
+    # A certificate without its driver is of no use to anybody: Windows has refused the driver, or somebody has deleted it.
+    if (-not $RemoveDriver -and @(Get-ToolDriver).Count) { return }
     foreach ($name in Get-ToolDriver) {
         & (Join-Path $env:SystemRoot "System32\pnputil.exe") /delete-driver $name /uninstall | Out-Null
         if ($LASTEXITCODE -notin 0, 3010) { $left.Add("$name ($LASTEXITCODE)") }
     }
-    if (-not (Get-ToolDriver)) { & (Join-Path $PSScriptRoot "Remove-StudioDisplayLocalSigningCertificate.ps1") | Out-Null }
+    if (-not @(Get-ToolDriver).Count -and (Test-StudioDisplayDriverCertificate)) { & (Join-Path $PSScriptRoot "Remove-StudioDisplayLocalSigningCertificate.ps1") | Out-Null }
 }
 
 if ($ElevatedPart) {
@@ -115,8 +118,10 @@ if (Test-RepairRunning) {
     Stop-RunningVersion
 }
 
-if (@(Get-ToolTask).Count -or $RemoveDriver) {
+$lostCertificate = (Test-StudioDisplayDriverCertificate) -and -not @(Get-ToolDriver).Count
+if (@(Get-ToolTask).Count -or $RemoveDriver -or $lostCertificate) {
     $report = Join-Path ([IO.Path]::GetTempPath()) "StudioDisplayRemoval-$PID.txt"
+    $problem = ""
     try {
         if (Test-IsAdministrator) { Remove-AdministratorParts }
         else {
@@ -126,14 +131,21 @@ if (@(Get-ToolTask).Count -or $RemoveDriver) {
             $helper.WaitForExit()
             if ([IO.File]::Exists($report)) { foreach ($line in [IO.File]::ReadAllLines($report)) { $left.Add($line) } }
         }
-        Write-Host "$appName repair task deleted."
     }
-    catch {
-        foreach ($task in Get-ToolTask) { $left.Add($task.TaskName) }
-        if ($RemoveDriver) { foreach ($name in Get-ToolDriver) { $left.Add("StudioDisplayXdrBootCampStyleMonitor ($name)") } }
-        Write-Warning "$appName repair task was not deleted: $($_.Exception.Message)"
-    }
+    catch { $problem = $_.Exception.Message }
     finally { [IO.File]::Delete($report) }
+    if ($problem -or @(Get-ToolTask).Count) {
+        # The task would still run a script with the highest rights, from a folder that would then be empty and that every
+        # program of the user can fill. So without the permission everything stays.
+        Start-StoppedTray
+        throw "The permission of Windows is missing, so nothing was removed. $problem $($left -join ', ')".TrimEnd()
+    }
+    if (-not $left.Count) {
+        # In case that part has ended without a word
+        if ($RemoveDriver) { foreach ($name in Get-ToolDriver) { $left.Add("StudioDisplayXdrBootCampStyleMonitor ($name)") } }
+        if (-not @(Get-ToolDriver).Count -and (Test-StudioDisplayDriverCertificate)) { $left.Add("StudioDIsplayWithWindows Local Driver Signing") }
+    }
+    Write-Host "$appName repair task deleted."
 }
 
 $driverStays = -not $RemoveDriver -and @(Get-ToolDriver).Count
