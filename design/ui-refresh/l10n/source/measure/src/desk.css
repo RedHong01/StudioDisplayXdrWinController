@@ -1,0 +1,38 @@
+/* 可以操作的桌面。我们自己的界面用悬线，Windows 自己的部分画成灰色示意 */
+.world { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 22px; padding-bottom: 14px; }
+.world .cap3 { color: var(--muted); }
+.world select { font: inherit; color: var(--strong); background: var(--paper); border: 0; border-bottom: 1px solid var(--rule); padding: 2px 2px 3px; }
+.world select:focus-visible { outline: 2px solid var(--strong); outline-offset: 2px; }
+.dt { position: relative; height: 760px; background: var(--desk); overflow: hidden; outline: 1px solid var(--faint); --sys: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; user-select: none; }
+.dt > .at { position: absolute; } .dt [hidden] { display: none !important; }
+.dt .at.panel { right: 12px; bottom: 60px; z-index: 4; }
+.dt .at.menu { right: 60px; bottom: 60px; z-index: 5; display: flex; align-items: flex-end; flex-direction: row-reverse; }
+.dt .at.menu > .shell + .shell { width: 176px; margin-right: -1px; margin-bottom: 44px; }
+.dt .at.win { left: max(20px, calc((100% - 1130px) / 2)); top: 32px; z-index: 2; }
+.dt .at.ext { left: 7%; top: 90px; z-index: 3; width: 460px; }
+.dt .sysw { font: 14px/21px var(--sys); background: var(--bar); color: var(--ink); border: 1px solid var(--faint); border-radius: 8px; box-shadow: var(--shadow); }
+.dt .sysw header { display: flex; justify-content: space-between; align-items: center; padding: 0 0 0 16px; height: 36px; font-size: 12px; }
+.dt .sysw header button { width: 46px; height: 36px; display: grid; place-items: center; border-radius: 0 7px 0 0; }
+.dt .sysw header button:hover { background: #c42b1c; color: #fff; }
+.dt .sysw header svg { width: 10px; height: 10px; }
+.dt .sysw .in3 { padding: 6px 20px 22px; } .dt .sysw .in3 b { display: block; font-size: 18px; line-height: 28px; font-weight: 600; margin-bottom: 4px; }
+.dt .sysw .b2 { display: flex; gap: 10px; margin-top: 18px; } .dt .sysw .b2 button { flex: 1; text-align: center; padding: 7px; border-radius: 5px; border: 1px solid var(--faint); background: var(--paper); }
+.dt .sysw button:focus-visible { outline: 2px solid var(--strong); outline-offset: 1px; }
+.dt .uac { position: absolute; inset: 0; z-index: 8; background: rgb(0 0 0 / .56); display: grid; place-items: center; } .dt .uac .sysw { width: 400px; }
+.dt .at.note { right: 12px; bottom: 60px; z-index: 3; width: 340px; } .dt .at.note .sysw { display: grid; grid-template-columns: 1fr 40px; } .dt .at.note .go { padding: 12px 0 14px 16px; } .dt .at.note .go b { display: block; font-weight: 600; } .dt .at.note .x { display: grid; place-items: center; height: 40px; } .dt .at.note .x svg { width: 10px; height: 10px; }
+.dt .at.start { left: 14px; bottom: 60px; z-index: 6; width: 300px; } .dt .at.start .sysw { padding: 14px; } .dt .at.start .sysw p { font-size: 12px; margin: 2px 8px 8px; color: var(--muted); }
+.dt .at.start button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 8px; border-radius: 5px; } .dt .at.start button:hover, .dt .at.start button:focus-visible { background: color-mix(in srgb, var(--strong) 9%, transparent); } .dt .at.start svg { width: 20px; height: 20px; }
+/* 外屏的亮度提示，和 Windows 自己的亮度提示（示意）。都不接点击 */
+.dt .at.hud, .dt .at.osd { left: 50%; transform: translateX(-50%); z-index: 6; pointer-events: none; } .dt .at.hud { bottom: 122px; } .dt .at.osd { bottom: 62px; }
+.dt .at.osd .sysw { display: grid; grid-template-columns: 16px 1fr 24px; align-items: center; gap: 12px; width: 212px; height: 48px; padding: 0 16px; font-size: 14px; } .dt .at.osd svg { width: 16px; height: 16px; } .dt .at.osd i { display: block; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--strong) 24%, transparent); } .dt .at.osd i b { display: block; height: 100%; border-radius: 2px; background: #0067c0; transition: width .12s; } .dt .at.osd span { text-align: right; }
+.dt .task { position: absolute; left: 0; right: 0; bottom: 0; height: 48px; z-index: 7; background: var(--bar); display: flex; align-items: center; justify-content: space-between; padding: 0 14px; font: 12px/16px var(--sys); color: var(--ink); }
+.dt .task > div { display: flex; align-items: center; gap: 4px; }
+.dt .task button { height: 36px; min-width: 32px; padding: 0 8px; border-radius: 4px; display: grid; place-items: center; }
+.dt .task button:hover { background: color-mix(in srgb, var(--strong) 9%, transparent); } .dt .task button:focus-visible { outline: 2px solid var(--strong); outline-offset: -1px; }
+.dt .task svg { width: 16px; height: 16px; display: block; } .dt .task .ph { width: 28px; display: grid; place-items: center; opacity: .45; } .dt .task .ck { margin-left: 8px; text-align: right; }
+.dt .task .me { color: var(--strong); position: relative; } .dt .task .me.on { background: color-mix(in srgb, var(--strong) 12%, transparent); }
+.dt .task .me[hidden] { display: none; }
+.dt > .blackout { position: absolute; inset: 0; z-index: 9; background: #000; color: rgb(255 255 255 / .62); display: grid; place-items: center; font-size: 15px; }
+.hint { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 20px; align-items: baseline; padding: 14px 0 0; }
+.hint b { font: 600 18px/26px var(--serif); color: var(--strong); } .hint span { text-wrap: pretty; }
+@media (max-width: 820px) { .hint { grid-template-columns: 1fr; } }

@@ -12,6 +12,8 @@ $appleDisplayUsbPattern = 'VID_05AC&PID_1114|VID_05AC&PID_1116'
 $powershellExe = if (Test-Path -LiteralPath (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe")) { Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe" } else { Join-Path $PSHOME "powershell.exe" }
 $usbRepairRebootRequiredExitCode = 6
 
+. (Join-Path $PSScriptRoot "StudioDisplayState.ps1")
+
 function Write-UsbRepairLog {
     param([string]$Message)
 
@@ -23,7 +25,7 @@ function Write-UsbRepairLog {
         }
 
         $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss.fff"
-        Add-Content -LiteralPath $LogPath -Value "$timestamp $Message" -Encoding UTF8
+        Add-StudioDisplayLogLine -Path $LogPath -Line "$timestamp $Message" -MaximumBytes ([long]::MaxValue)
     }
 }
 

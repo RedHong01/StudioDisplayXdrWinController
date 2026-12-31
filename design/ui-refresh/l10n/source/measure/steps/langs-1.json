@@ -1,0 +1,6 @@
+[{"wait":1200},{"shot":"langs-a1.png"},{"eval":"document.documentElement.scrollHeight + ' ' + document.documentElement.scrollWidth"},
+{"eval":"document.querySelector('#film').scrollIntoView({behavior:'instant'}); 1"},{"wait":900},{"shot":"langs-a2.png"},
+{"eval":"document.querySelector('#try').scrollIntoView({behavior:'instant'}); 1"},{"wait":1200},{"shot":"langs-a3.png"},
+{"eval":"document.querySelector('#all').scrollIntoView({behavior:'instant'}); 1"},{"wait":900},{"shot":"langs-a4.png"},
+{"eval":"document.querySelector('#words').scrollIntoView({behavior:'instant'}); 1"},{"wait":900},{"shot":"langs-a5.png"},
+{"eval":"document.querySelector('#terms').scrollIntoView({behavior:'instant'}); 1"},{"wait":900},{"shot":"langs-a6.png"}]

@@ -1,0 +1,84 @@
+@eval quiet
+window.Q = (s, e = document) => e.querySelector(s); window.QA = (s, e = document) => [...e.querySelectorAll(s)];
+window.PR = (s) => QA(s + ' [aria-pressed="true"]').map((b) => b.textContent.trim()).join('+');
+window.STATE = () => { const L = LANGS, a = L.desk.state, d = { ...a }; return { theme: PR('#theme'), bar: PR('#bar'), see: PR('.mo8'), set: PR('.set8'), pick: PR('.pick8'), scene: PR('.sc8'), play1: L.same.st.on, shown: L.same.box.children.length, film: PR('.pl-films'), play2: L.film.st.on, after: PR('.af8'), filmLang: L.film.st.lang, desk: JSON.stringify(d), now: Q('.now8').textContent, pairs: Q('.pairs8').textContent, group: PR('.gr8'), zh: Q('.sw', Q('.with8')).getAttribute('aria-checked'), sheetLang: L.sheet.st.lang, y: Math.round(scrollY) }; };
+window.WAS = null; window.MARK = () => { WAS = STATE(); return 'marked'; };
+window.DIFF = (skip = []) => { const n = STATE(), o = []; for (const k in n) if (!skip.includes(k) && n[k] !== WAS[k]) o.push(k === 'desk' ? 'desk ' + DD(WAS.desk, n.desk) : k + ': ' + String(WAS[k]).slice(0, 60) + ' -> ' + String(n[k]).slice(0, 90)); return o.length ? o.join(' | ') : 'NOTHING CHANGED'; };
+window.DD = (a, b) => { a = JSON.parse(a); b = JSON.parse(b); return Object.keys(b).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => k + '=' + JSON.stringify(b[k])).join(','); };
+window.WHO = () => { const e = document.activeElement; if (!e || e === document.body) return 'BODY'; const r = e.getBoundingClientRect(), c = getComputedStyle(e), sec = e.closest('section.s, .rail, .bar8'), o = c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0 ? 'outline ' + c.outlineWidth : ''; let sh = ''; if (!o) { const t = e.querySelector('.t, .th'); if (t && getComputedStyle(t).boxShadow !== 'none') sh = 'ring on the handle'; else if (c.boxShadow !== 'none') sh = 'shadow'; else if (e.matches('.mn > button')) sh = 'bg ' + c.backgroundColor; } const bar = Q('.bar8').getBoundingClientRect().bottom, hid = r.bottom < 1 || r.top > innerHeight - 1 ? ' OFF SCREEN' : !e.closest('.bar8, .rail') && r.top < bar - 2 ? ' UNDER THE BAR' : ''; return (sec ? sec.id || sec.className : '?') + ' <' + e.tagName.toLowerCase() + '> ' + (e.getAttribute('aria-label') || e.textContent || e.value || '').trim().slice(0, 34) + '  [' + (o || sh || 'NO FOCUS SIGN') + ']' + hid; };
+1
+@eval quiet
+// takes a fingerprint of everything that could move, twice, and names what changed
+window.PRINT = () => QA('body *').filter((e) => e.offsetWidth && !e.closest('[hidden]')).map((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return [e, [r.left + scrollX, r.top + scrollY, r.width, r.height].map((x) => x.toFixed(1)).join() + c.opacity + c.transform + c.color + c.backgroundColor + (e.childElementCount ? '' : e.textContent)]; });
+window.STILL = async (ms = 2500) => { const a = new Map(PRINT()), t0 = performance.now(); await new Promise((r) => setTimeout(r, ms)); const b = PRINT(), out = []; b.forEach(([e, k]) => { if (a.get(e) !== k) out.push(((e.closest('section.s, .rail, .bar8') || {}).id || '?') + ' ' + e.tagName + '.' + e.className + ' ' + (e.textContent || '').trim().slice(0, 20)); }); const an = document.getAnimations().filter((x) => x.playState === 'running').length; return (out.length ? out.length + ' MOVED: ' + out.slice(0, 6).join(' | ') : 'nothing moved in ' + ms / 1000 + ' s') + ', running animations ' + an + ', nodes ' + b.length; };
+1
+@say animations off from the start
+@eval
+'still ' + SDM.still + ' | section 1 on ' + LANGS.same.st.on + ' | film on ' + LANGS.film.st.on + ' | ' + QA('.still8').map((p) => p.textContent).join(' / ')
+@eval
+STILL()
+@shot langs-q1.png
+@eval quiet
+Q('#film').scrollIntoView({behavior:'instant'}); 1
+@wait 800
+@eval
+'film: ' 
+@eval
+STILL(1800)
+@eval quiet
+Q('#try').scrollIntoView({behavior:'instant'}); 1
+@wait 800
+@eval
+'try: ' 
+@eval
+STILL(1800)
+@eval quiet
+Q('#all').scrollIntoView({behavior:'instant'}); 1
+@wait 800
+@eval
+'all: ' 
+@eval
+STILL(1800)
+@eval quiet
+Q('#words').scrollIntoView({behavior:'instant'}); 1
+@wait 800
+@eval
+'words: ' 
+@eval
+STILL(1800)
+@eval quiet
+Q('#terms').scrollIntoView({behavior:'instant'}); 1
+@wait 800
+@eval
+'terms: ' 
+@eval
+STILL(1800)
+@shot langs-q2.png
+@say the play button still works
+@eval quiet
+Q('#same').scrollIntoView({behavior:'instant'}); 1
+@wait 300
+@click document.querySelector('#same .pl-go')
+@wait 700
+@eval
+'on ' + LANGS.same.st.on + ' x ' + Math.round(LANGS.same.st.x) + ' ' + Q('#same .pl-go').getAttribute('aria-label')
+@click document.querySelector('#same .pl-go')
+@wait 200
+@eval
+'on ' + LANGS.same.st.on
+@say switched on again in Windows while the page is open
+@media none
+@wait 500
+@eval
+'still ' + SDM.still + ' | section 1 on ' + LANGS.same.st.on + ' | film on ' + LANGS.film.st.on + ' | ' + QA('.still8').map((p) => p.textContent).join(' / ')
+@click document.querySelector('#same .pl-go')
+@wait 700
+@eval
+'section 1 on ' + LANGS.same.st.on + ' x ' + Math.round(LANGS.same.st.x)
+@say switched off in Windows while the page plays
+@media reduce
+@wait 500
+@eval
+'still ' + SDM.still + ' | section 1 on ' + LANGS.same.st.on + ' | film on ' + LANGS.film.st.on + ' | ' + QA('.still8').map((p) => p.textContent).join(' / ')
+@eval
+STILL()

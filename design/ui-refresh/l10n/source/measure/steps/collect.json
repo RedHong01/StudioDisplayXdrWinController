@@ -1,0 +1,1 @@
+[{"wait":800},{"eval":"(() => { DUO.go(false); F.go(false); const wk = document.querySelector('#out-walk'); if (wk) wk.remove(); const t = performance.now(), r = SDM.collect(); window.R = r; return 'ms ' + Math.round(performance.now() - t) + ' length ' + r.length; })()"},{"eval":"R"}]

@@ -1,0 +1,3 @@
+[{"wait":900},{"eval":"LANGS.speak('de','bar'); document.querySelector('.rail nav a:nth-of-type(5)').click(); 1"},{"wait":1500},{"shot":"langs-w5.png"},
+{"eval":"document.querySelector('.rail nav a:nth-of-type(3)').click(); 1"},{"wait":1200},{"shot":"langs-w3.png"},
+{"eval":"document.querySelector('.rail nav a:nth-of-type(6)').click(); 1"},{"wait":900},{"shot":"langs-w6.png"},{"eval":"document.documentElement.scrollWidth + '/' + innerWidth"}]

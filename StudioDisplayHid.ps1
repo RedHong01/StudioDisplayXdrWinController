@@ -29,7 +29,8 @@ public static class StudioDisplayHid
     private const uint OPEN_EXISTING = 3;
 
     private static readonly string VidString = "VID_05AC";
-    private static readonly string[] PidStrings = new string[] { "PID_1114", "PID_1116" };
+    private static readonly string XdrPidString = "PID_1116";
+    private static readonly string OlderPidString = "PID_1114";
     private static readonly string InterfaceString = "MI_07";
 
     private static SafeFileHandle deviceHandle;
@@ -378,6 +379,9 @@ public static class StudioDisplayHid
         {
             Exception lastCandidateError = null;
 
+            // An older Studio Display counts only where there is no XDR, because each display keeps its own brightness.
+            string pidString = XdrPidString;
+            bool displayFound = false;
             for (uint index = 0; ; index++)
             {
                 SP_DEVINFO_DATA deviceInfo = new SP_DEVINFO_DATA();
@@ -386,12 +390,19 @@ public static class StudioDisplayHid
                 if (!SetupDiEnumDeviceInfo(infoSet, index, ref deviceInfo))
                 {
                     int lastError = Marshal.GetLastWin32Error();
-                    if (lastError == 259)
+                    if (lastError != 259)
+                    {
+                        throw new Win32Exception(lastError, "SetupDiEnumDeviceInfo failed.");
+                    }
+
+                    if (pidString == OlderPidString || displayFound)
                     {
                         break;
                     }
 
-                    throw new Win32Exception(lastError, "SetupDiEnumDeviceInfo failed.");
+                    pidString = OlderPidString;
+                    index = uint.MaxValue; // The loop begins again.
+                    continue;
                 }
 
                 uint propertyType;
@@ -403,19 +414,14 @@ public static class StudioDisplayHid
                 }
 
                 string hardwareId = System.Text.Encoding.Unicode.GetString(propertyBuffer).ToUpperInvariant();
-                bool productMatches = false;
-                foreach (string pidString in PidStrings)
+                if (hardwareId.IndexOf(VidString, StringComparison.OrdinalIgnoreCase) < 0 ||
+                    hardwareId.IndexOf(pidString, StringComparison.OrdinalIgnoreCase) < 0)
                 {
-                    if (hardwareId.IndexOf(pidString, StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        productMatches = true;
-                        break;
-                    }
+                    continue;
                 }
 
-                if (hardwareId.IndexOf(VidString, StringComparison.OrdinalIgnoreCase) < 0 ||
-                    !productMatches ||
-                    hardwareId.IndexOf(InterfaceString, StringComparison.OrdinalIgnoreCase) < 0)
+                displayFound = true;
+                if (hardwareId.IndexOf(InterfaceString, StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     continue;
                 }
@@ -619,35 +625,20 @@ function Set-StudioDisplayBrightnessPercent {
     }
 }
 
-function Reset-StudioDisplayHidConnection {
-    [StudioDisplayHid]::Reset()
-}
-
+# Closes the display's interface after every use, because an open one can keep Windows from restarting the USB devices.
 function Invoke-StudioDisplayHidOperation {
-    param(
-        [Parameter(Mandatory = $true)]
-        [scriptblock]$Operation
-    )
+    param([Parameter(Mandatory = $true)][scriptblock]$Operation)
 
     try {
-        & $Operation
-    }
-    catch {
-        $firstError = $_.Exception.Message
-
-        try {
+        try { & $Operation }
+        catch {
+            $firstError = $_.Exception.Message
             [StudioDisplayHid]::Reset()
-        }
-        catch {
-        }
-
-        try {
-            & $Operation
-        }
-        catch {
-            throw "Studio Display HID operation failed after reconnect attempt. Initial error: $firstError. Retry error: $($_.Exception.Message)"
+            try { & $Operation }
+            catch { throw "Studio Display HID operation failed after reconnect attempt. Initial error: $firstError. Retry error: $($_.Exception.Message)" }
         }
     }
+    finally { [StudioDisplayHid]::Reset() }
 }
 
 function Initialize-StudioDisplayHdrSdrNative {
@@ -747,6 +738,43 @@ public static class StudioDisplayHdrSdrNative
 
     [DllImport("user32.dll")]
     private static extern int DisplayConfigSetDeviceInfo(ref SdrWhiteLevelWrite packet);
+
+    [DllImport("powrprof.dll", ExactSpelling = true)]
+    private static extern uint PowerGetActiveScheme(IntPtr userRoot, out IntPtr activePlan);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern IntPtr LocalFree(IntPtr memory);
+
+    [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplaySettingsW(string deviceName, uint modeIndex, ref GdiMode mode);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int ChangeDisplaySettingsExW(string deviceName, ref GdiMode mode, IntPtr window, uint flags, IntPtr parameter);
+
+    [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowW(string className, string title);
+
+    [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern uint RegisterWindowMessageW(string name);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool PostMessageW(IntPtr window, uint message, IntPtr first, IntPtr second);
+
+    // DEVMODEW, reduced to the fields that are used here.
+    [StructLayout(LayoutKind.Explicit, Size = 220)]
+    private struct GdiMode
+    {
+        [FieldOffset(68)]
+        public ushort Size;
+        [FieldOffset(72)]
+        public uint Fields;
+        [FieldOffset(172)]
+        public int Width;
+        [FieldOffset(176)]
+        public int Height;
+        [FieldOffset(184)]
+        public int RefreshRate;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MonitorDeviceInterface
@@ -916,6 +944,43 @@ public static class StudioDisplayHdrSdrNative
         public Target Source;
         public List<DisplayPath> CandidatePaths;
         public string MonitorDevicePath;
+    }
+
+    public sealed class DisplayModes
+    {
+        public int Width { get; internal set; }
+        public int Height { get; internal set; }
+        public int RefreshRate { get; internal set; }
+        public int[] FiveKRefreshRates { get; internal set; }
+    }
+
+    // Returns the current mode and the 5120x2880 entries of the Windows mode table, or null for an unknown device.
+    public static DisplayModes GetDisplayModes(string deviceName)
+    {
+        GdiMode mode = new GdiMode { Size = (ushort)Marshal.SizeOf(typeof(GdiMode)) };
+        if (string.IsNullOrEmpty(deviceName) || !EnumDisplaySettingsW(deviceName, uint.MaxValue, ref mode)) return null;
+
+        DisplayModes modes = new DisplayModes { Width = mode.Width, Height = mode.Height, RefreshRate = mode.RefreshRate };
+        List<int> rates = new List<int>();
+        for (uint index = 0; EnumDisplaySettingsW(deviceName, index, ref mode); index++)
+        {
+            if (mode.Width == 5120 && mode.Height == 2880 && !rates.Contains(mode.RefreshRate)) rates.Add(mode.RefreshRate);
+        }
+        rates.Sort();
+        modes.FiveKRefreshRates = rates.ToArray();
+        return modes;
+    }
+
+    // Asks whether the display would accept a mode and does not switch to it.
+    public static bool AcceptsDisplayMode(string deviceName, int width, int height, int refreshRate)
+    {
+        GdiMode mode = new GdiMode { Size = (ushort)Marshal.SizeOf(typeof(GdiMode)) };
+        if (string.IsNullOrEmpty(deviceName) || !EnumDisplaySettingsW(deviceName, uint.MaxValue, ref mode)) return false;
+        mode.Width = width;
+        mode.Height = height;
+        mode.RefreshRate = refreshRate;
+        mode.Fields = 0x00080000 | 0x00100000 | 0x00400000; // width, height and refresh rate
+        return ChangeDisplaySettingsExW(deviceName, ref mode, IntPtr.Zero, 2, IntPtr.Zero) == 0; // 2 is CDS_TEST
     }
 
     private static DeviceInfoHeader NewHeader(uint type, int size, Target target)
@@ -1421,6 +1486,22 @@ public static class StudioDisplayHdrSdrNative
             }
         }
     }
+
+    // Posts a message of this name to the window with the same title and does not wait for it. Returns false if there
+    // is no such window.
+    public static bool PostNotice(string name, int first, int second)
+    {
+        IntPtr window = FindWindowW(null, name);
+        return window != IntPtr.Zero && PostMessageW(window, RegisterWindowMessageW(name), new IntPtr(first), new IntPtr(second));
+    }
+
+    public static string GetActivePowerPlan()
+    {
+        IntPtr plan;
+        RequireSuccess((int)PowerGetActiveScheme(IntPtr.Zero, out plan), "Reading the active power plan");
+        try { return ((Guid)Marshal.PtrToStructure(plan, typeof(Guid))).ToString(); }
+        finally { LocalFree(plan); }
+    }
 }
 '@
 }
@@ -1471,10 +1552,52 @@ function Get-StudioDisplayPresentXdrMonitorInstance {
     $instance
 }
 
+# Runs pnputil and returns its exit code and what it said. A device that does not answer must not keep the caller
+# forever, so pnputil gets 45 seconds; the exit code is 1460 then, the timeout of Windows. EachSecond runs meanwhile
+# and once more at the end.
+function Invoke-StudioDisplayPnpUtil {
+    param([Parameter(Mandatory = $true)][string]$Arguments, [scriptblock]$EachSecond, [int]$TimeoutSeconds = 45)
+
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $env:WINDIR "System32\pnputil.exe"), $Arguments)
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    # What it says must not mix into what the caller returns.
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $texts = $process.StandardOutput.ReadToEndAsync(), $process.StandardError.ReadToEndAsync()
+        $timedOut = $false
+        $seconds = 0.0
+        $lookedAt = Get-Date
+        while (-not $process.WaitForExit(1000)) {
+            if ($EachSecond) { $null = & $EachSecond }
+            # It looks every second, so a long gap means that the PC has slept. The time begins again then.
+            $now = Get-Date
+            $step = ($now - $lookedAt).TotalSeconds
+            $lookedAt = $now
+            $seconds = if ([Math]::Abs($step) -gt 30) { 0.0 } else { $seconds + $step }
+            if ($seconds -ge $TimeoutSeconds) {
+                $timedOut = $true
+                try { $process.Kill() } catch { Write-Verbose "pnputil has just ended: $($_.Exception.Message)" }
+                $null = $process.WaitForExit(2000)
+                break
+            }
+        }
+        if ($EachSecond) { $null = & $EachSecond }
+        [pscustomobject]@{
+            ExitCode = if ($timedOut) { 1460 } else { $process.ExitCode }
+            Output = @($texts | Where-Object { $_.Wait(2000) } | ForEach-Object { $_.Result -split "\r?\n" } | Where-Object { $_ })
+        }
+    }
+    finally { $process.Dispose() }
+}
+
 function Restart-StudioDisplayXdrMonitor {
     param(
         [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-fA-F]{8}:[0-9a-fA-F]{8}:\d+$')][string]$ExpectedTargetKey,
-        [Parameter(Mandatory = $true)][string]$ExpectedMonitorDevicePath
+        [Parameter(Mandatory = $true)][string]$ExpectedMonitorDevicePath,
+        [scriptblock]$EachSecond
     )
 
     # The CCD key includes the adapter LUID and target ID. Resolve the monitor from
@@ -1484,17 +1607,15 @@ function Restart-StudioDisplayXdrMonitor {
         throw "The expected XDR monitor is no longer the only active display."
     }
     $instance = Get-StudioDisplayPresentXdrMonitorInstance -DevicePath $ExpectedMonitorDevicePath
-    $pnpUtil = Join-Path $env:WINDIR "System32\pnputil.exe"
     if (-not (Get-StudioDisplayScopedXdrConnection @scope)) {
         throw "The verified XDR display path changed just before the monitor restart."
     }
     $started = Get-Date
-    $output = @(& $pnpUtil /restart-device $instance)
-    $exitCode = $LASTEXITCODE
+    $result = Invoke-StudioDisplayPnpUtil -Arguments "/restart-device `"$instance`"" -EachSecond $EachSecond
     [pscustomobject]@{
         InstanceId = $instance
-        ExitCode = $exitCode
-        Output = $output
+        ExitCode = $result.ExitCode
+        Output = $result.Output
         StartedAt = $started.ToString("o")
         FinishedAt = (Get-Date).ToString("o")
     }
@@ -1509,6 +1630,156 @@ function Get-StudioDisplayScopedXdrColor {
         $_.QueryApi -eq "GET_ADVANCED_COLOR_INFO_2" -and $_.QueryError -eq 0
     })
     if ($colors.Count -eq 1) { $colors[0] }
+}
+
+# The two functions below read the state of the XDR in this process, which takes a few milliseconds. Known is
+# false when Windows does not tell, for example while the XDR is not lit; every other field is then false or 0.
+function Get-StudioDisplayModeState {
+    param([Parameter(Mandatory = $true)][AllowNull()][object]$Connection)
+
+    $modes = $null
+    $summary = "the XDR has no desktop"
+    if ($Connection.StudioSourceName) {
+        try { $modes = [StudioDisplayHdrSdrNative]::GetDisplayModes($Connection.StudioSourceName) }
+        catch { $summary = $_.Exception.Message }
+    }
+    if ($modes) {
+        $summary = "current mode $($modes.Width)x$($modes.Height)@$($modes.RefreshRate)Hz, 5K at $(if ($modes.FiveKRefreshRates) { $modes.FiveKRefreshRates -join '/' } else { 'no' }) Hz"
+    }
+    $current5K = [bool]($modes -and $modes.Width -eq 5120 -and $modes.Height -eq 2880)
+    [pscustomobject]@{
+        Known = [bool]$modes
+        Width = if ($modes) { $modes.Width } else { 0 }
+        Height = if ($modes) { $modes.Height } else { 0 }
+        RefreshRate = if ($modes) { $modes.RefreshRate } else { 0 }
+        HasCurrent5K = $current5K
+        Current5KRefreshRate = if ($current5K) { $modes.RefreshRate } else { 0 }
+        HasCurrent5K60OrHigher = [bool]($current5K -and $modes.RefreshRate -ge 59)
+        Has5K60Enumerated = [bool]($modes -and $modes.FiveKRefreshRates -contains 60)
+        Has5K120Enumerated = [bool]($modes -and $modes.FiveKRefreshRates -contains 120)
+        Summary = $summary
+    }
+}
+
+function Get-StudioDisplayColorState {
+    param([Parameter(Mandatory = $true)][AllowNull()][object]$Connection)
+
+    $color = $null
+    $summary = "the XDR is not lit"
+    if ($Connection.StudioActive -and $Connection.StudioTargetKey) {
+        try {
+            $color = Get-StudioDisplayScopedXdrColor -Connection $Connection
+            $summary = if ($color) { "HDR supported=$($color.HighDynamicRangeSupported), mode=$($color.ActiveColorMode -replace '^.*_'), flags=$($color.RawFlags)" } else { "Windows gave no colour state" }
+        }
+        catch { $summary = $_.Exception.Message }
+    }
+    [pscustomobject]@{
+        Known = [bool]$color
+        HdrActive = [bool]($color -and $color.ActiveColorMode -eq "DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR")
+        HdrSupported = [bool]($color -and $color.HighDynamicRangeSupported)
+        HdrUnsupported = [bool]($color -and -not $color.HighDynamicRangeSupported)
+        WcgActive = [bool]($color -and ($color.ActiveColorMode -eq "DISPLAYCONFIG_ADVANCED_COLOR_MODE_WCG" -or $color.WideColorUserEnabled))
+        SdrWhiteNits = if ($color -and $null -ne $color.SdrWhiteLevelNits) { [double]$color.SdrWhiteLevelNits } else { 0 }
+        Summary = $summary
+    }
+}
+
+# Tells whether an EDID announces HDR: a CTA extension with an HDR static metadata block (extended tag 6).
+function Test-StudioDisplayHdrEdid {
+    param([Parameter(Mandatory = $true)][AllowNull()][byte[]]$Edid)
+
+    for ($index = 128; $index -lt $Edid.Length - 1; $index++) {
+        if (($Edid[$index] -band 0xE0) -eq 0xE0 -and $Edid[$index + 1] -eq 0x06) { return $true }
+    }
+    return $false
+}
+
+# Tells which monitor Windows sees in the XDR. It is APPAE3A if Windows read the display's own identity and the
+# generic MS_0001 otherwise. For the generic one, 5K60 needs this project's monitor driver, whose EDID override
+# also announces HDR. NeedsDriver says that this driver is missing.
+function Get-StudioDisplayMonitorIdentity {
+    param([Parameter(Mandatory = $true)][AllowNull()][object]$Connection)
+
+    $instance = ""
+    $driver = $null
+    $ready = $false
+    $summary = "Windows shows no monitor device for the XDR"
+    if ($Connection.StudioMonitorDevicePath) {
+        try {
+            $instance = Resolve-StudioDisplayMonitorInstanceId -DevicePath $Connection.StudioMonitorDevicePath
+            $ready = $instance -notlike 'DISPLAY\MS_0001\*'
+            $summary = "monitor $instance"
+            if (-not $ready) {
+                # The registry gives the same answer in every language of Windows, unlike the text of pnputil, and
+                # takes a few milliseconds, unlike Get-PnpDeviceProperty.
+                $control = "HKLM:\SYSTEM\CurrentControlSet"
+                $driverKey = (Get-ItemProperty -LiteralPath "$control\Enum\$instance" -Name Driver -ErrorAction SilentlyContinue).Driver
+                if ($driverKey) { $driver = Get-ItemProperty -LiteralPath "$control\Control\Class\$driverKey" -ErrorAction SilentlyContinue }
+                $ours = $driver.InfPath -match '^oem\d+\.inf$' -and $driver.ProviderName -eq "StudioDIsplayWithWindows"
+                $edid = (Get-ItemProperty -LiteralPath "$control\Enum\$instance\Device Parameters" -Name EDID -ErrorAction SilentlyContinue).EDID
+                $hdrEdid = Test-StudioDisplayHdrEdid -Edid $edid
+                $ready = $ours -and $hdrEdid
+                $summary += ", driver $($driver.InfPath), this project's driver=$ours, EDID $($edid.Length) bytes, HDR in EDID=$hdrEdid"
+            }
+        }
+        catch {
+            $instance = ""
+            $ready = $false
+            $summary = "the monitor of the XDR could not be read: $($_.Exception.Message)"
+        }
+    }
+    [pscustomobject]@{
+        Known = [bool]$instance
+        InstanceId = $instance
+        IsFallback = $instance -like 'DISPLAY\MS_0001\*'
+        NeedsDriver = [bool]($instance -and -not $ready)
+        Summary = $summary
+    }
+}
+
+# Reads everything that decides whether the XDR works as intended. Ready means that it is the only lit display,
+# runs at 5120x2880 with 5K60 on offer, has HDR on and lets its brightness be read. The brightness goes over USB, which
+# has no time limit. -SkipBrightness leaves it out for a caller that cannot wait. BrightnessOk is null then, because
+# nobody knows, and Ready is false, because it is not proven. Such a caller can write its own answer into it later. Width,
+# Height and RefreshRate are the present mode as Windows gives it, which may call 60 Hz 59, or 0 if it cannot be read.
+function Get-StudioDisplayRuntimeState {
+    param([switch]$SkipBrightness)
+
+    $connection = $null
+    $connectionText = ""
+    try { $connection = Get-StudioDisplayConnectionSnapshot }
+    catch { $connectionText = $_.Exception.Message }
+    if (-not $connectionText) { $connectionText = if ($connection.Known) { "display=$($connection.Signature)" } else { "Windows gave no display layout (code $($connection.CcdStatus))" } }
+
+    $mode = Get-StudioDisplayModeState -Connection $connection
+    $color = Get-StudioDisplayColorState -Connection $connection
+    $percent = $null
+    $brightnessText = ""
+    if (-not $SkipBrightness -and $connection.UsbPresent -ne $false) {
+        try { $percent = Get-StudioDisplayBrightnessPercent }
+        catch { $brightnessText = $_.Exception.Message }
+    }
+    $brightnessText = if ($SkipBrightness) { "brightness not read" } elseif ($null -ne $percent) { "brightness $percent%" } else { "brightness unreadable $brightnessText".TrimEnd() }
+
+    $externalOnly = [bool]($connection.Known -and $connection.ExternalOnly)
+    [pscustomobject]@{
+        Ready = [bool]($externalOnly -and $mode.HasCurrent5K -and $mode.Has5K60Enumerated -and $color.HdrActive -and $null -ne $percent)
+        Connection = $connection
+        ExternalOnly = $externalOnly
+        ModeKnown = $mode.Known
+        Width = [int]$mode.Width
+        Height = [int]$mode.Height
+        RefreshRate = [int]$mode.RefreshRate
+        Current5K = $mode.HasCurrent5K
+        FiveK60Enumerated = $mode.Has5K60Enumerated
+        HdrKnown = $color.Known
+        HdrSupported = $color.HdrSupported
+        HdrUnsupported = $color.HdrUnsupported
+        HdrActive = $color.HdrActive
+        BrightnessOk = if ($SkipBrightness) { $null } else { $null -ne $percent }
+        BrightnessPercent = $percent
+        Detail = "$connectionText; $($mode.Summary); $($color.Summary); $brightnessText"
+    }
 }
 
 function Wait-StudioDisplayScopedXdrTarget {
@@ -1555,6 +1826,232 @@ function Set-StudioDisplayHdrSdrBrightness {
 
     Initialize-StudioDisplayHdrSdrNative
     [StudioDisplayHdrSdrNative]::SetBrightness($Percent)
+}
+
+# The screenshot guard may change SDR white at any moment, so whatever belongs together happens under its lock.
+function Invoke-StudioDisplaySdrWhiteOperation {
+    param([Parameter(Mandatory = $true)][scriptblock]$Operation)
+
+    $lock = New-Object System.Threading.Mutex($false, "StudioDisplayHdrSdrWhiteWrite")
+    $locked = $false
+    try {
+        try { $locked = $lock.WaitOne(2000) }
+        catch [System.Threading.AbandonedMutexException] { $locked = $true }
+        & $Operation
+    }
+    finally {
+        if ($locked) { $lock.ReleaseMutex() }
+        $lock.Dispose()
+    }
+}
+
+# Sets the level that the user has chosen with the tray's slider. During a capture, the guard takes any other change
+# for steps of a brightness key, so it must forget the level that it wanted to put back on the XDR.
+function Set-StudioDisplayChosenBrightness {
+    param([Parameter(Mandatory = $true)][int]$Percent)
+
+    Invoke-StudioDisplaySdrWhiteOperation -Operation {
+        Set-StudioDisplayHdrSdrBrightness -Percent $Percent
+        $holdPath = Join-Path $env:LOCALAPPDATA "StudioDisplayTools\Shared\ScreenshotSdrWhite.txt"
+        if ([IO.File]::Exists($holdPath)) {
+            try { [IO.File]::WriteAllLines($holdPath, [string[]]([IO.File]::ReadAllLines($holdPath) -notmatch '#(APPAE3A|MS_0001)#')) }
+            catch { } # The level is set, and that counts.
+        }
+    }
+}
+
+# While a snipping capture runs, the screenshot guard lowers SDR content for a few seconds. In this file it notes the own
+# level of each display, the lowered one and the path of its monitor. Windows counts 80 nits as 1000 there, and one point
+# of its slider as 50.
+function Get-StudioDisplayScreenshotHoldPath {
+    Join-Path $env:LOCALAPPDATA "StudioDisplayTools\Shared\ScreenshotSdrWhite.txt"
+}
+
+# Returns the Own and the Lowered percentage of the display with this monitor, or nothing if the guard has not lowered it.
+function Get-StudioDisplayScreenshotHold {
+    param([AllowEmptyString()][string]$MonitorPath)
+
+    if (-not $MonitorPath) { return }
+    $line = "$(Read-StudioDisplaySharedText -Path (Get-StudioDisplayScreenshotHoldPath))" -split "\r?\n" |
+        Where-Object { $_ -match '^(\d+) (\d+) (.+)$' -and $Matches[3] -eq $MonitorPath } | Select-Object -First 1
+    if ($line) {
+        $own, $lowered = ($line -split " ")[0, 1] | ForEach-Object { [Math]::Max(0, [Math]::Min(100, [int][Math]::Round(([int]$_ - 1000) / 50))) }
+        [pscustomobject]@{ Own = $own; Lowered = $lowered }
+    }
+}
+
+# A guard that was ended during a capture leaves SDR content lowered. At its next start it puts that right, but there may
+# be none. This does the same for the XDR and returns the level that it has put back. A level that has changed since
+# counts as chosen. With HDR off there is nothing to set, so the note stays for the guard.
+function Restore-StudioDisplayScreenshotLevel {
+    $path = Get-StudioDisplayScreenshotHoldPath
+    if (-not [IO.File]::Exists($path)) { return }
+    $monitor = (Get-StudioDisplayConnectionSnapshot).StudioMonitorDevicePath
+    Invoke-StudioDisplaySdrWhiteOperation -Operation {
+        $hold = Get-StudioDisplayScreenshotHold -MonitorPath $monitor
+        $hdr = if ($hold) { Get-StudioDisplayHdrSdrBrightness }
+        if ($null -eq $hdr) { return }
+        if ([int]$hdr.Percent -eq $hold.Lowered) {
+            Set-StudioDisplayHdrSdrBrightness -Percent $hold.Own
+            $hold.Own
+        }
+        $others = @([IO.File]::ReadAllLines($path) | Where-Object { $_ -and -not $_.EndsWith(" $monitor", [StringComparison]::OrdinalIgnoreCase) })
+        if ($others.Count) { [IO.File]::WriteAllLines($path, [string[]]$others) } else { [IO.File]::Delete($path) }
+    }
+}
+
+# Returns the text of a file that another program writes or deletes at any moment, or nothing if there is none. It shares
+# the file with everyone, so it is never in the way of the other program.
+function Read-StudioDisplaySharedText {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    if (-not [IO.File]::Exists($Path)) { return }
+    $stream = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]"ReadWrite, Delete")
+    try { (New-Object IO.StreamReader($stream)).ReadToEnd() }
+    finally { $stream.Dispose() }
+}
+
+# The XDR and the built-in panel each keep their own brightness. The brightness keys belong to the
+# built-in panel whenever it is lit, and to the XDR only while the XDR is lit without it.
+function Test-StudioDisplayOwnsBrightnessKeys {
+    param([bool]$Previous = $false)
+
+    try { $connection = Get-StudioDisplayConnectionSnapshot }
+    catch { return $Previous }
+    if (-not $connection.Known) { return $Previous }
+    [bool]($connection.StudioActive -and -not $connection.InternalActive)
+}
+
+# Tells the tray what a brightness key has just done to the XDR: To is the new level, or -1 if it could not be set. The
+# keys are read in programs of their own, and only the tray can show the level. Its hidden window has this title. The
+# message says 1 for the brightness of SDR content and 2 for the backlight, also if a key failed before that was known.
+# Nothing waits for the tray, and a key works without it.
+function Send-StudioDisplayKeyNotice {
+    param([Parameter(Mandatory = $true)][int]$To, [string]$Control)
+
+    $kind = if ($Control -eq "HDR SDR content") { 1 } else { 2 }
+    try {
+        Initialize-StudioDisplayHdrSdrNative
+        [void][StudioDisplayHdrSdrNative]::PostNotice("StudioDisplayKeyNotice", $To, $kind)
+    }
+    catch { Write-Verbose "The tray was not told about a brightness key: $($_.Exception.Message)" }
+}
+
+# With HDR on, Windows exposes the brightness of SDR content; otherwise the monitor's own brightness applies. The tray
+# hears of every step, also of one that finds the level at its end or fails.
+function Step-StudioDisplayBrightness {
+    param([Parameter(Mandatory = $true)][int]$Change)
+
+    $notice = @{ To = -1; Control = "" }
+    try {
+        Invoke-StudioDisplaySdrWhiteOperation -Operation {
+            $hdr = Get-StudioDisplayHdrSdrBrightness
+            $notice.Control = if ($null -ne $hdr) { "HDR SDR content" } else { "hardware" }
+            $from = if ($null -ne $hdr) { [int]$hdr.Percent } else { [int](Get-StudioDisplayBrightnessPercent) }
+            $to = [Math]::Max(0, [Math]::Min(100, $from + $Change))
+            if ($to -ne $from) {
+                if ($null -ne $hdr) { Set-StudioDisplayHdrSdrBrightness -Percent $to }
+                else { Set-StudioDisplayBrightnessPercent -Percent $to }
+            }
+            $notice.To = $to
+            [pscustomobject]@{ Control = $notice.Control; From = $from; To = $to }
+        }
+    }
+    finally { Send-StudioDisplayKeyNotice @notice }
+}
+
+# WMI has once left every call on this panel unanswered for 20 minutes, hence the time limits.
+function Get-InternalPanelBrightness {
+    $panel = Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorBrightness -OperationTimeoutSec 5 -ErrorAction Stop |
+        Where-Object { $_.Active } | Select-Object -First 1
+    if ($panel) {
+        [pscustomobject]@{
+            InstanceName = [string]$panel.InstanceName
+            Percent = [int]$panel.CurrentBrightness
+            Levels = @($panel.Level | ForEach-Object { [int]$_ })
+        }
+    }
+}
+
+function Set-InternalPanelBrightness {
+    param([Parameter(Mandatory = $true)][ValidateRange(0,100)][int]$Percent)
+
+    $control = Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorBrightnessMethods -OperationTimeoutSec 5 -ErrorAction Stop |
+        Where-Object { $_.Active } | Select-Object -First 1
+    if (-not $control) { throw "Windows offers no brightness control for the built-in panel." }
+    Invoke-CimMethod -InputObject $control -MethodName WmiSetBrightness -OperationTimeoutSec 5 -ErrorAction Stop `
+        -Arguments @{ Timeout = [uint32]0; Brightness = [byte]$Percent } | Out-Null
+}
+
+# Windows stores the built-in panel's brightness separately for each power plan.
+function Get-ActivePowerPlan {
+    Initialize-StudioDisplayHdrSdrNative
+    [StudioDisplayHdrSdrNative]::GetActivePowerPlan()
+}
+
+# While only the XDR is lit, a built-in panel at 0% or 100% leaves a brightness key nothing to change, so
+# Windows reports no key press. The mirror then rests the dark panel a little away from that end. This
+# file holds the panel's own level for each power plan until it is put back.
+function Get-InternalPanelHoldPath {
+    Join-Path $env:LOCALAPPDATA "StudioDisplayTools\Shared\InternalPanelBrightness.json"
+}
+
+function Read-InternalPanelHold {
+    $held = @{}
+    try {
+        $saved = Read-StudioDisplaySharedText -Path (Get-InternalPanelHoldPath) | ConvertFrom-Json -ErrorAction Stop
+        foreach ($plan in $saved.PSObject.Properties) {
+            $held[$plan.Name] = @{ Own = [int]$plan.Value.Own; Resting = [int]$plan.Value.Resting }
+        }
+    }
+    catch {
+        $held = @{}
+    }
+    $held
+}
+
+function Save-InternalPanelHold {
+    param([Parameter(Mandatory = $true)][hashtable]$Held)
+
+    $path = Get-InternalPanelHoldPath
+    if ($Held.Count -eq 0) {
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+        return
+    }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
+    $Held | ConvertTo-Json | Set-Content -LiteralPath $path -Encoding ascii
+}
+
+# Returns the restored level, or nothing when there was nothing to put back.
+function Restore-InternalPanelBrightness {
+    $held = Read-InternalPanelHold
+    $plan = Get-ActivePowerPlan
+    $hold = $held[$plan]
+    if (-not $hold) { return }
+
+    $panel = Get-InternalPanelBrightness
+    if (-not $panel) { return }
+    # Any other level was chosen after the panel was put to rest, so it stands.
+    $restore = $panel.Percent -eq $hold.Resting
+    if ($restore) { Set-InternalPanelBrightness -Percent $hold.Own }
+    $held.Remove($plan)
+    Save-InternalPanelHold -Held $held
+    if ($restore) { $hold.Own }
+}
+
+# Brightness keys reach the dark built-in panel while a repair has stopped the mirror. This puts the level back that the
+# repair has noted before (Plan, Level and Own, the panel's own level if the mirror rested it at another one). Returns
+# From and To, or nothing if there was nothing to do.
+function Restore-StudioDisplayPanelLevel {
+    param([Parameter(Mandatory = $true)][AllowNull()][object]$Before)
+
+    if ($null -eq $Before.Level -or (Get-ActivePowerPlan) -ne $Before.Plan) { return }
+    # A tray that has ended meanwhile no longer rests the panel, so the panel gets its own level then.
+    $level = if ((Read-InternalPanelHold).ContainsKey([string]$Before.Plan)) { $Before.Level } else { $Before.Own }
+    $present = (Get-InternalPanelBrightness).Percent
+    if ($null -eq $present -or $present -eq $level) { return }
+    Set-InternalPanelBrightness -Percent $level
+    [pscustomobject]@{ From = $present; To = $level }
 }
 
 if ($PSBoundParameters.ContainsKey("SetPercent")) {

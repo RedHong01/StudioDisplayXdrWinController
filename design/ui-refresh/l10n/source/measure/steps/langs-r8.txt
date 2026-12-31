@@ -1,0 +1,876 @@
+@eval quiet
+window.Q = (s, e = document) => e.querySelector(s); window.QA = (s, e = document) => [...e.querySelectorAll(s)];
+window.PR = (s) => QA(s + ' [aria-pressed="true"]').map((b) => b.textContent.trim()).join('+');
+window.STATE = () => { const L = LANGS, a = L.desk.state, d = { ...a }; return { theme: PR('#theme'), bar: PR('#bar'), see: PR('.mo8'), set: PR('.set8'), pick: PR('.pick8'), scene: PR('.sc8'), play1: L.same.st.on, shown: L.same.box.children.length, film: PR('.pl-films'), play2: L.film.st.on, after: PR('.af8'), filmLang: L.film.st.lang, desk: JSON.stringify(d), now: Q('.now8').textContent, pairs: Q('.pairs8').textContent, group: PR('.gr8'), zh: Q('.sw', Q('.with8')).getAttribute('aria-checked'), sheetLang: L.sheet.st.lang, y: Math.round(scrollY) }; };
+window.WAS = null; window.MARK = () => { WAS = STATE(); return 'marked'; };
+window.DIFF = (skip = []) => { const n = STATE(), o = []; for (const k in n) if (!skip.includes(k) && n[k] !== WAS[k]) o.push(k === 'desk' ? 'desk ' + DD(WAS.desk, n.desk) : k + ': ' + String(WAS[k]).slice(0, 60) + ' -> ' + String(n[k]).slice(0, 90)); return o.length ? o.join(' | ') : 'NOTHING CHANGED'; };
+window.DD = (a, b) => { a = JSON.parse(a); b = JSON.parse(b); return Object.keys(b).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => k + '=' + JSON.stringify(b[k])).join(','); };
+window.WHO = () => { const e = document.activeElement; if (!e || e === document.body) return 'BODY'; const r = e.getBoundingClientRect(), c = getComputedStyle(e), sec = e.closest('section.s, .rail, .bar8'), o = c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0 ? 'outline ' + c.outlineWidth : ''; let sh = ''; if (!o) { const t = e.querySelector('.t, .th'); if (t && getComputedStyle(t).boxShadow !== 'none') sh = 'ring on the handle'; else if (c.boxShadow !== 'none') sh = 'shadow'; else if (e.matches('.mn > button')) sh = 'bg ' + c.backgroundColor; } const bar = Q('.bar8').getBoundingClientRect().bottom, hid = r.bottom < 1 || r.top > innerHeight - 1 ? ' OFF SCREEN' : !e.closest('.bar8, .rail') && r.top < bar - 2 ? ' UNDER THE BAR' : ''; return (sec ? sec.id || sec.className : '?') + ' <' + e.tagName.toLowerCase() + '> ' + (e.getAttribute('aria-label') || e.textContent || e.value || '').trim().slice(0, 34) + '  [' + (o || sh || 'NO FOCUS SIGN') + ']' + hid; };
+1
+@eval quiet
+window.SEED = 7; window.RND = () => { SEED = (SEED * 1103515245 + 12345) & 0x7fffffff; return SEED / 0x7fffffff; };
+window.BAD = new Map(); window.NOTE = (k, x) => { if (!BAD.has(k)) BAD.set(k, new Set()); if (BAD.get(k).size < 12) BAD.get(k).add(x); }; window.COUNT = 0; window.KINDS = new Set();
+window.HIT = (e) => { const r = e.getBoundingClientRect(); if (!r.width || !r.height || e.disabled || e.closest('[hidden], [inert]') || e.getAttribute('aria-disabled') === 'true') return false; const x = r.left + r.width / 2, y = r.top + r.height / 2; if (y < 60 || y > innerHeight - 4) return false; const h = document.elementFromPoint(x, y); return !!h && (h === e || e.contains(h)); };
+window.LAB = (e) => (e.dataset.do || e.dataset.w || e.dataset.key && 'key ' + e.dataset.key || e.dataset.t || e.className) + ' "' + (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 24) + '"';
+window.PICK = () => { const inn = QA('#try .dt button, #try .dt [role=slider]').filter(HIT), out = QA('#world button, .tell8 button').filter((b) => HIT(b) && b.dataset.t !== 'reset'), L = RND() < 0.8 && inn.length ? inn : out.length ? out : inn; const e = L[Math.floor(RND() * L.length)]; window.LAST = e ? LAB(e) : 'none'; window.PRE = JSON.stringify(LANGS.desk.state) + JSON.stringify(SDM.level) + Q('.now8').textContent + SDM.mute; COUNT++; KINDS.add(e.dataset.do || e.dataset.w || e.dataset.t || 'key'); return e; };
+window.CHECK = () => { const a = LANGS.desk.state, l = a.lang, now = Q('.now8 span'), all = Q('.now8').textContent, dt = Q('#try .dt'), where = l + ' after ' + LAST; const post = JSON.stringify(a) + JSON.stringify(SDM.level) + all + SDM.mute; if (post === PRE) NOTE('no reaction', where);
+  if (/undefined|null|NaN|[\ue000-\ue002]/.test(all + Q('.pairs8').textContent)) NOTE('strange text', where + ': ' + all); if (!Q('.now8 b').textContent.trim() || !now.textContent.trim()) NOTE('empty line', where);
+  const vis = QA('#try .dt button, #try .dt .c-node .l, #try .dt .nm').filter((e) => { const r = e.getBoundingClientRect(); return r.width && !e.closest('[hidden]') && getComputedStyle(e).visibility !== 'hidden'; }).map((e) => (e.getAttribute('aria-label') || '') + '|' + e.textContent);
+  QA('.q8', now).forEach((q) => { const t = q.textContent, txt = now.textContent, i = txt.indexOf(t); if (!vis.some((v) => v.includes(t)) && !/点图标，再点“$/.test(txt.slice(0, i))) NOTE('named but not visible', where + ': ' + t + ' in ' + txt.slice(0, 60) + ' ' + JSON.stringify({ w: a.win, p: a.panel, k: SDM.kind(a), m: a.miss, r: a.res, b: a.busy })); });
+  if (l !== 'zh') { const z = now.textContent.match(/“([^”]*)”(?!（)/g) || []; z.forEach((q) => { if (!/Studio Display|插回雷雳线/.test(q)) NOTE('quoted without the meaning', where + ': ' + q + ' in ' + now.textContent.slice(0, 60)); }); }
+  const b = dt.getBoundingClientRect(); QA('.at.panel > .shell, .at.menu > .shell, .at.win > .shell, .uac .sysw, .at.ext .sysw, .at.note .sysw, .at.start .sysw', dt).forEach((e) => { if (e.closest('[hidden]') || !e.offsetWidth) return; const r = e.getBoundingClientRect(); if (r.top < b.top - 1 || r.left < b.left - 1 || r.right > b.right + 1 || r.bottom > b.bottom - 47) NOTE('leaves the desktop', where + ' ' + e.className + ' top ' + Math.round(r.top - b.top) + ' bottom ' + Math.round(b.bottom - 48 - r.bottom)); });
+  return ''; };
+1
+@eval quiet
+LANGS.same.go(false); LANGS.film.go(false); Q('#try .dt').scrollIntoView({block:'start', behavior:'instant'}); scrollBy({top: -56, behavior:'instant'}); 1
+@wait 900
+@click document.querySelector('#bar [data-l="de"]')
+@wait 150
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click document.querySelector('#bar [data-l="ja"]')
+@wait 150
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click document.querySelector('#bar [data-l="zh"]')
+@wait 150
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@click PICK()
+@wait 130
+@eval quiet
+CHECK()
+@eval
+COUNT + ' clicks on ' + KINDS.size + ' kinds of buttons: ' + [...KINDS].join(' ')
+@eval
+JSON.stringify([...BAD].map(([k, v]) => [k, [...v]]), null, 1)

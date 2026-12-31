@@ -1,0 +1,6 @@
+[{"wait":900},{"eval":"LANGS.same.go(false); LANGS.film.go(false); 1"},
+{"eval":"document.querySelector('.mo8 [data-m=win]').click(); LANGS.same.pick('replug', true); 1"},{"wait":300},{"shot":"langs-c1.png","clip":"document.querySelector('#same .st8')"},
+{"eval":"document.querySelector('.mo8 [data-m=menu]').click(); 1"},{"wait":300},{"shot":"langs-c2.png","clip":"document.querySelector('#same')"},
+{"eval":"document.querySelector('.pick8 [data-l=de]').click(); 1"},{"wait":300},{"shot":"langs-c3.png","clip":"document.querySelector('#same')"},
+{"eval":"document.querySelector('.mo8 [data-m=panel]').click(); LANGS.same.pick('lid', true); 1"},{"wait":300},{"shot":"langs-c4.png","clip":"document.querySelector('#same')"},
+{"eval":"LANGS.speak('de','bar'); D = LANGS.desk; D.go('world:lost'); D.go('icon'); D.go('icon'); document.querySelector('#try .dt').scrollIntoView({behavior:'instant', block: 'start'}); scrollBy({top:120, behavior:'instant'}); 1"},{"wait":1200},{"shot":"langs-c5.png"}]

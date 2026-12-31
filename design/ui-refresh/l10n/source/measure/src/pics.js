@@ -1,0 +1,4 @@
+// 把几种面板并排摆出来拍照
+window.PIC = (list, zoom = 1) => { const S = SDM; document.querySelector('.wrap').hidden = true; let h = document.querySelector('#pic'); if (h) h.remove(); h = S.html('<div id="pic" style="display:flex;flex-wrap:wrap;gap:24px;padding:24px;align-items:flex-start;background:#d3d6d8;width:max-content"></div>'); document.body.append(h);
+  for (const [l, k, win] of list) { const v = win ? S.repairView(() => {}) : S.panelView(() => {}); v.el.style.zoom = zoom; h.append(v.el); const [s, next] = S.AT[k]; const a = { ...S.reach(s, { next, lang: l }), menu: 0, ...(win ? { win: true } : { panel: true }) }; const LIVE = { run: ['one', 6900] }[k]; const m = LIVE ? S.speak(l, () => S.at(...LIVE, S.how(a))) : null; S.cut(v.el, () => v.set(win ? S.winModel(a, m) : S.panelModel(a, m))); }
+  return [...h.children].map((e) => e.offsetHeight).join(); };

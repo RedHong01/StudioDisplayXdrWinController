@@ -1,0 +1,359 @@
+@eval quiet
+window.Q = (s, e = document) => e.querySelector(s); window.QA = (s, e = document) => [...e.querySelectorAll(s)];
+window.PR = (s) => QA(s + ' [aria-pressed="true"]').map((b) => b.textContent.trim()).join('+');
+window.STATE = () => { const L = LANGS, a = L.desk.state, d = { ...a }; return { theme: PR('#theme'), bar: PR('#bar'), see: PR('.mo8'), set: PR('.set8'), pick: PR('.pick8'), scene: PR('.sc8'), play1: L.same.st.on, shown: L.same.box.children.length, film: PR('.pl-films'), play2: L.film.st.on, after: PR('.af8'), filmLang: L.film.st.lang, desk: JSON.stringify(d), now: Q('.now8').textContent, pairs: Q('.pairs8').textContent, group: PR('.gr8'), zh: Q('.sw', Q('.with8')).getAttribute('aria-checked'), sheetLang: L.sheet.st.lang, y: Math.round(scrollY) }; };
+window.WAS = null; window.MARK = () => { WAS = STATE(); return 'marked'; };
+window.DIFF = (skip = []) => { const n = STATE(), o = []; for (const k in n) if (!skip.includes(k) && n[k] !== WAS[k]) o.push(k === 'desk' ? 'desk ' + DD(WAS.desk, n.desk) : k + ': ' + String(WAS[k]).slice(0, 60) + ' -> ' + String(n[k]).slice(0, 90)); return o.length ? o.join(' | ') : 'NOTHING CHANGED'; };
+window.DD = (a, b) => { a = JSON.parse(a); b = JSON.parse(b); return Object.keys(b).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => k + '=' + JSON.stringify(b[k])).join(','); };
+window.WHO = () => { const e = document.activeElement; if (!e || e === document.body) return 'BODY'; const r = e.getBoundingClientRect(), c = getComputedStyle(e), sec = e.closest('section.s, .rail, .bar8'), o = c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0 ? 'outline ' + c.outlineWidth : ''; let sh = ''; if (!o) { const t = e.querySelector('.t, .th'); if (t && getComputedStyle(t).boxShadow !== 'none') sh = 'ring on the handle'; else if (c.boxShadow !== 'none') sh = 'shadow'; else if (e.matches('.mn > button')) sh = 'bg ' + c.backgroundColor; } const bar = Q('.bar8').getBoundingClientRect().bottom, hid = r.bottom < 1 || r.top > innerHeight - 1 ? ' OFF SCREEN' : !e.closest('.bar8, .rail') && r.top < bar - 2 ? ' UNDER THE BAR' : ''; return (sec ? sec.id || sec.className : '?') + ' <' + e.tagName.toLowerCase() + '> ' + (e.getAttribute('aria-label') || e.textContent || e.value || '').trim().slice(0, 34) + '  [' + (o || sh || 'NO FOCUS SIGN') + ']' + hid; };
+1
+@eval quiet
+LANGS.same.go(false); LANGS.film.go(false);
+window.TELL = () => { const a = LANGS.desk.state, up = [['面板', a.panel], ['菜单' + a.menu, a.menu], ['窗口', a.win], ['许可', a.uac], ['开始菜单', a.start], ['Windows 窗口 ' + a.ext, a.ext], ['通知 ' + a.note, a.note]].filter((x) => x[1]).map((x) => x[0]).join('+') || '空桌面'; return '[' + up + (a.run ? ', run ' + a.run : '') + (a.busy ? ', ' + a.busy : '') + (a.app === 'off' ? ', 已退出' : '') + (a.leave ? ', leave' : '') + '] ' + Q('.now8 b').textContent + ' · ' + Q('.now8 span').textContent; }; 1
+@click document.querySelector('.rail nav a:nth-of-type(3)')
+@wait 1500
+@say ================ zh
+@click document.querySelector('#bar [data-l="zh"]')
+@wait 200
+@eval
+'at first: ' + TELL()
+@eval quiet
+LANGS.desk.go('reset'); 1
+@wait 300
+@click document.querySelector('#try .me')
+@wait 700
+@eval
+'icon clicked: ' + TELL()
+@shot langs-t-zh-1.png
+@click document.querySelector('#try [data-do="row:hdr"]')
+@wait 500
+@eval
+'row HDR: ' + TELL()
+@shot langs-t-zh-2.png
+@click document.querySelector('#try [data-do="row:hdr"]')
+@wait 500
+@eval
+'row HDR again: ' + TELL()
+@click document.querySelector('#try .at.panel .links [data-do="ask:repair"]')
+@wait 500
+@eval
+'repair link: ' + TELL()
+@click document.querySelector('#try .at.panel .ask .lnk')
+@wait 400
+@eval
+'no: ' + TELL()
+@click document.querySelector('[data-w="world:lost"]')
+@wait 500
+@eval
+'HDR gone: ' + TELL()
+@click document.querySelector('#try .at.panel .c-body .btn')
+@wait 1000
+@eval
+'repair: ' + TELL()
+@click document.querySelector('#try .at.panel .ask .btn')
+@wait 500
+@eval
+'yes: ' + TELL()
+@shot langs-t-zh-3.png
+@click document.querySelector('#try .uac [data-do="uac:no"]')
+@wait 500
+@eval
+'Windows no: ' + TELL()
+@wait 500
+@click document.querySelector('#try .at.panel .ask .btn')
+@wait 500
+@click document.querySelector('#try .uac [data-do="uac:yes"]')
+@wait 2600
+@eval
+'Windows yes: ' + TELL()
+@shot langs-t-zh-4.png
+@click document.querySelector('#try .at.win [data-do="win:stop"]')
+@wait 1000
+@eval
+'end the repair: ' + TELL()
+@click document.querySelector('#try .at.win footer .btn')
+@wait 700
+@eval
+'yes, end it: ' + TELL()
+@wait 3000
+@eval
+'ended: ' + TELL()
+@shot langs-t-zh-5.png
+@click document.querySelector('#try .at.win .cap button')
+@wait 500
+@eval
+'window closed: ' + TELL()
+@rclick document.querySelector('#try .me')
+@wait 400
+@eval
+'right click: ' + TELL()
+@click document.querySelector('#try .at.menu [data-do="ask:quit"]')
+@wait 900
+@eval
+'quit: ' + TELL()
+@click document.querySelector('#try .at.panel .ask .btn')
+@wait 600
+@eval
+'yes, quit: ' + TELL()
+@shot langs-t-zh-6.png
+@click document.querySelector('#try .st')
+@wait 400
+@eval
+'start: ' + TELL()
+@click document.querySelector('#try .at.start button')
+@wait 2300
+@eval
+'back again: ' + TELL()
+@rclick document.querySelector('#try .me')
+@wait 300
+@click document.querySelector('#try .at.menu [data-do="menu:more"]')
+@wait 400
+@eval
+'second menu: ' + TELL()
+@shot langs-t-zh-7.png
+@click document.querySelector('#try .at.menu [data-do="lang:es"]')
+@wait 500
+@eval
+'Spanish in the menu of the tool: bar ' + PR('#bar') + ', film ' + LANGS.film.st.lang + ' · ' + TELL()
+@click document.querySelector('#try .at.menu [data-do="lang:auto"]')
+@wait 400
+@eval
+'same as Windows: bar ' + PR('#bar') + ' · ' + TELL()
+@click document.querySelector('#try .at.menu [data-do="menu:back"]')
+@wait 300
+@eval
+'back: ' + TELL()
+@click document.querySelector('#try .dt')
+@wait 300
+@eval
+'elsewhere: ' + TELL()
+@say ================ de
+@click document.querySelector('#bar [data-l="de"]')
+@wait 200
+@eval
+'at first: ' + TELL()
+@eval quiet
+LANGS.desk.go('reset'); 1
+@wait 300
+@click document.querySelector('#try .me')
+@wait 700
+@eval
+'icon clicked: ' + TELL()
+@shot langs-t-de-1.png
+@click document.querySelector('#try [data-do="row:hdr"]')
+@wait 500
+@eval
+'row HDR: ' + TELL()
+@shot langs-t-de-2.png
+@click document.querySelector('#try [data-do="row:hdr"]')
+@wait 500
+@eval
+'row HDR again: ' + TELL()
+@click document.querySelector('#try .at.panel .links [data-do="ask:repair"]')
+@wait 500
+@eval
+'repair link: ' + TELL()
+@click document.querySelector('#try .at.panel .ask .lnk')
+@wait 400
+@eval
+'no: ' + TELL()
+@click document.querySelector('[data-w="world:lost"]')
+@wait 500
+@eval
+'HDR gone: ' + TELL()
+@click document.querySelector('#try .at.panel .c-body .btn')
+@wait 1000
+@eval
+'repair: ' + TELL()
+@click document.querySelector('#try .at.panel .ask .btn')
+@wait 500
+@eval
+'yes: ' + TELL()
+@shot langs-t-de-3.png
+@click document.querySelector('#try .uac [data-do="uac:no"]')
+@wait 500
+@eval
+'Windows no: ' + TELL()
+@wait 500
+@click document.querySelector('#try .at.panel .ask .btn')
+@wait 500
+@click document.querySelector('#try .uac [data-do="uac:yes"]')
+@wait 2600
+@eval
+'Windows yes: ' + TELL()
+@shot langs-t-de-4.png
+@click document.querySelector('#try .at.win [data-do="win:stop"]')
+@wait 1000
+@eval
+'end the repair: ' + TELL()
+@click document.querySelector('#try .at.win footer .btn')
+@wait 700
+@eval
+'yes, end it: ' + TELL()
+@wait 3000
+@eval
+'ended: ' + TELL()
+@shot langs-t-de-5.png
+@click document.querySelector('#try .at.win .cap button')
+@wait 500
+@eval
+'window closed: ' + TELL()
+@rclick document.querySelector('#try .me')
+@wait 400
+@eval
+'right click: ' + TELL()
+@click document.querySelector('#try .at.menu [data-do="ask:quit"]')
+@wait 900
+@eval
+'quit: ' + TELL()
+@click document.querySelector('#try .at.panel .ask .btn')
+@wait 600
+@eval
+'yes, quit: ' + TELL()
+@shot langs-t-de-6.png
+@click document.querySelector('#try .st')
+@wait 400
+@eval
+'start: ' + TELL()
+@click document.querySelector('#try .at.start button')
+@wait 2300
+@eval
+'back again: ' + TELL()
+@rclick document.querySelector('#try .me')
+@wait 300
+@click document.querySelector('#try .at.menu [data-do="menu:more"]')
+@wait 400
+@eval
+'second menu: ' + TELL()
+@shot langs-t-de-7.png
+@click document.querySelector('#try .at.menu [data-do="lang:es"]')
+@wait 500
+@eval
+'Spanish in the menu of the tool: bar ' + PR('#bar') + ', film ' + LANGS.film.st.lang + ' · ' + TELL()
+@click document.querySelector('#try .at.menu [data-do="lang:auto"]')
+@wait 400
+@eval
+'same as Windows: bar ' + PR('#bar') + ' · ' + TELL()
+@click document.querySelector('#try .at.menu [data-do="menu:back"]')
+@wait 300
+@eval
+'back: ' + TELL()
+@click document.querySelector('#try .dt')
+@wait 300
+@eval
+'elsewhere: ' + TELL()
+@say ================ ja
+@click document.querySelector('#bar [data-l="ja"]')
+@wait 200
+@eval
+'at first: ' + TELL()
+@eval quiet
+LANGS.desk.go('reset'); 1
+@wait 300
+@click document.querySelector('#try .me')
+@wait 700
+@eval
+'icon clicked: ' + TELL()
+@shot langs-t-ja-1.png
+@click document.querySelector('#try [data-do="row:hdr"]')
+@wait 500
+@eval
+'row HDR: ' + TELL()
+@shot langs-t-ja-2.png
+@click document.querySelector('#try [data-do="row:hdr"]')
+@wait 500
+@eval
+'row HDR again: ' + TELL()
+@click document.querySelector('#try .at.panel .links [data-do="ask:repair"]')
+@wait 500
+@eval
+'repair link: ' + TELL()
+@click document.querySelector('#try .at.panel .ask .lnk')
+@wait 400
+@eval
+'no: ' + TELL()
+@click document.querySelector('[data-w="world:lost"]')
+@wait 500
+@eval
+'HDR gone: ' + TELL()
+@click document.querySelector('#try .at.panel .c-body .btn')
+@wait 1000
+@eval
+'repair: ' + TELL()
+@click document.querySelector('#try .at.panel .ask .btn')
+@wait 500
+@eval
+'yes: ' + TELL()
+@shot langs-t-ja-3.png
+@click document.querySelector('#try .uac [data-do="uac:no"]')
+@wait 500
+@eval
+'Windows no: ' + TELL()
+@wait 500
+@click document.querySelector('#try .at.panel .ask .btn')
+@wait 500
+@click document.querySelector('#try .uac [data-do="uac:yes"]')
+@wait 2600
+@eval
+'Windows yes: ' + TELL()
+@shot langs-t-ja-4.png
+@click document.querySelector('#try .at.win [data-do="win:stop"]')
+@wait 1000
+@eval
+'end the repair: ' + TELL()
+@click document.querySelector('#try .at.win footer .btn')
+@wait 700
+@eval
+'yes, end it: ' + TELL()
+@wait 3000
+@eval
+'ended: ' + TELL()
+@shot langs-t-ja-5.png
+@click document.querySelector('#try .at.win .cap button')
+@wait 500
+@eval
+'window closed: ' + TELL()
+@rclick document.querySelector('#try .me')
+@wait 400
+@eval
+'right click: ' + TELL()
+@click document.querySelector('#try .at.menu [data-do="ask:quit"]')
+@wait 900
+@eval
+'quit: ' + TELL()
+@click document.querySelector('#try .at.panel .ask .btn')
+@wait 600
+@eval
+'yes, quit: ' + TELL()
+@shot langs-t-ja-6.png
+@click document.querySelector('#try .st')
+@wait 400
+@eval
+'start: ' + TELL()
+@click document.querySelector('#try .at.start button')
+@wait 2300
+@eval
+'back again: ' + TELL()
+@rclick document.querySelector('#try .me')
+@wait 300
+@click document.querySelector('#try .at.menu [data-do="menu:more"]')
+@wait 400
+@eval
+'second menu: ' + TELL()
+@shot langs-t-ja-7.png
+@click document.querySelector('#try .at.menu [data-do="lang:es"]')
+@wait 500
+@eval
+'Spanish in the menu of the tool: bar ' + PR('#bar') + ', film ' + LANGS.film.st.lang + ' · ' + TELL()
+@click document.querySelector('#try .at.menu [data-do="lang:auto"]')
+@wait 400
+@eval
+'same as Windows: bar ' + PR('#bar') + ' · ' + TELL()
+@click document.querySelector('#try .at.menu [data-do="menu:back"]')
+@wait 300
+@eval
+'back: ' + TELL()
+@click document.querySelector('#try .dt')
+@wait 300
+@eval
+'elsewhere: ' + TELL()

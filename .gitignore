@@ -23,13 +23,21 @@ drivers/
 backups/*
 !backups/.gitkeep
 StudioDisplayAutomationMaintenanceState.json
+StudioDisplayAutomationState.json
 StudioDisplayFastVisibleFallbackState.json
 StudioDisplayHdrGateBlockState.json
 StudioDisplayHotplugPipelineDecision.json
 StudioDisplayKnownGoodState.json
 StudioDisplayLastFailureState.json
+StudioDisplayNativeHdrRequest.json
+StudioDisplayPanelRequest.json
 StudioDisplayPhysicalReenumerationState.json
+StudioDisplayRepairRun.json
+StudioDisplayRepairStop.json
 StudioDisplayResolutionModeTableBlockState.json
+StudioDisplaySettings.json
+StudioDisplaySettings.unreadable.json
+StudioDisplayTrayMemory.xml
 
 # Machine-local game or chat-app experiments
 local-tools/

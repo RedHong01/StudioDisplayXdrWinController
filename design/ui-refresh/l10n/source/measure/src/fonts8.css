@@ -1,0 +1,35 @@
+/* 每种语言自己的字体。前面是拉丁字母和数字，后面依次是：想用的，旧一点的 Windows 上有的，一定有的 */
+:root, .shell { --han: "Noto Serif SC", "Source Han Serif SC", "SimSun", serif; }
+.shell[data-l="zh-Hant"], .lz-hant { --h: "Noto Serif TC", "Source Han Serif TC", "PMingLiU", "Microsoft JhengHei UI"; }
+.shell[data-l="ja"], .lja { --h: "Noto Serif JP", "Source Han Serif", "Yu Mincho", "MS PMincho", "Yu Gothic UI"; }
+.shell[data-l="ko"], .lko { --h: "Noto Serif KR", "Source Han Serif K", "Batang", "Malgun Gothic"; }
+.shell[data-l="zh-Hant"], .shell[data-l="ja"], .shell[data-l="ko"], .lz-hant, .lja, .lko { --serif: "Red Latin", var(--h), serif; --display: "Red Display", var(--h), serif; --mono: "Red Mono", var(--h), monospace; --han: var(--h), serif; }
+/* 西文界面：等宽字里的引号也用等宽字体自己的 */
+@font-face { font-family: "Red Mono Quote"; src: local("CourierPrime-Regular"), local("Courier Prime"), local("CourierNewPSMT"), local("Courier New"); unicode-range: U+2010-2015, U+2018-201F, U+2026; }
+.shell.la { --mono: "Red Mono Quote", "Red Mono", "Noto Serif SC", monospace; }
+/* 韩语的词之间空得窄一点：一个空格只占 14，不占一整格 */
+.c-four > span.sp, .c-win .c-four > span.sp { height: 14px; }
+/* 语言名字永远用自己的文字和自己的字体写 */
+[data-l="zh"].nm8, button[data-l="zh"] { font-family: "Red Latin", "Noto Serif SC", "SimSun", serif; }
+[data-l="zh-Hant"].nm8, button[data-l="zh-Hant"] { font-family: "Red Latin", "Noto Serif TC", "PMingLiU", "Microsoft JhengHei UI", serif; }
+[data-l="ja"].nm8, button[data-l="ja"] { font-family: "Red Latin", "Noto Serif JP", "Yu Mincho", "MS PMincho", "Yu Gothic UI", serif; }
+[data-l="ko"].nm8, button[data-l="ko"] { font-family: "Red Latin", "Noto Serif KR", "Batang", "Malgun Gothic", serif; }
+/* 示意的 Windows 部分：各语言的 Windows 用自己的界面字体 */
+[data-l="zh-Hant"] { --sys: "Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI", sans-serif; }
+[data-l="ja"] { --sys: "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", sans-serif; }
+[data-l="ko"] { --sys: "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", sans-serif; }
+
+/* 德、法、西：同样的话长三成，面板宽 24。只有右边变宽，色带不变 */
+.c[data-l="de"], .c[data-l="fr"], .c[data-l="es"] { width: 396px; }
+/* 横写的词转过来挂着，最多和四个汉字一样长（256） */
+.c-four.latin > span, .c-four.latin > span > b { height: 256px; }
+.c-win .c-four.latin > span, .c-win .c-four.latin > span > b { height: 372px; }
+/* 右键菜单跟着放宽，一条不折成两行 */
+.mn[data-l="de"], .mn[data-l="fr"], .mn[data-l="es"] { width: 264px; }
+.dt .at.menu > .shell + .shell[data-l="de"], .dt .at.menu > .shell + .shell[data-l="fr"], .dt .at.menu > .shell + .shell[data-l="es"] { width: 200px; }
+/* 修复窗口也一样，右边宽 24 */
+.c-win[data-l="de"], .c-win[data-l="fr"], .c-win[data-l="es"] { width: 704px; }
+/* 开关不能被名字挤窄 */
+.c-body .row > .sw { flex: none; }
+/* 韩语只在词与词之间换行。WPF 里要在同一个词的字之间放 U+2060 */
+.shell[data-l="ko"], .ko8 { word-break: keep-all; }

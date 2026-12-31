@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><title>sheet</title>
+<link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="poster.css">
+<style>body{background:#f8f7f5}body.look{background:#9aa0a6;padding:24px;display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}body.look #stage{display:none}@page{margin:0}</style></head><body><div id="stage"></div>
+<!-- The stage of export.ps1. To look at pieces beside each other: sheet.html?look=360&i=ad('zh','feed')|ad('en','feed')
+     one piece at its real size: sheet.html?i=poster('zh')   a moment of a moving one: &t=3600 -->
+<script src="words.js"></script><script src="kit.js"></script><script src="flats.js"></script><script src="icons.js"></script><script src="page.js"></script><script src="outline.js"></script><script src="motion.js"></script><script src="film.js"></script><script src="set.js"></script>
+<script>
+const q = new URLSearchParams(location.search), stage = document.getElementById('stage');
+const ready = Promise.all([['100px "P Garamond"', '5%'], ['100px "P Courier"', '5%'], ['600 100px "Noto Serif SC"', '外屏'], ['100px "Noto Serif SC"', '外屏']].map((f) => document.fonts.load(...f)));
+if (q.has('i')) ready.then(() => { const w = +q.get('look');
+  for (const i of q.get('i').split('|').filter(Boolean)) for (const t of (q.get('t') || '').split(',')) { const d = document.createElement('div'); d.innerHTML = (0, eval)(i); document.body.append(d); if (w) d.firstChild.style.cssText = `width:${w}px;height:auto`; if (t) motion(d.firstChild)(+t); }
+  if (w) document.body.className = 'look'; });
+</script></body></html>

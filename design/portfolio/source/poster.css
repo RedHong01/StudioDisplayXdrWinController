@@ -1,0 +1,4 @@
+*{box-sizing:border-box;margin:0;padding:0}
+.poster{display:block;height:auto;max-width:none;font-family:"P Garamond","Noto Serif SC",serif;font-feature-settings:"lnum","kern","liga";fill:#001122}
+.poster .mono{font-family:"P Courier","Noto Serif SC",monospace}
+canvas{image-rendering:pixelated;display:block}

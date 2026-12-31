@@ -1,0 +1,8 @@
+[{"wait":900},{"eval":"LANGS.same.go(false); LANGS.film.go(false); LANGS.speak('fr','bar'); document.querySelector('.mo8 [data-m=menu]').click(); ['de','ja'].forEach((l) => document.querySelector('.pick8 [data-l=' + l + ']').click()); 1"},{"wait":300},{"shot":"langs-d1.png","clip":"document.querySelector('#same .st8')"},
+{"eval":"document.querySelector('#all').scrollIntoView({behavior:'instant'}); 1"},{"wait":500},
+{"eval":"document.querySelector('.gr8 [data-g=win]').click(); 1"},{"wait":900},{"shot":"langs-d2.png"},
+{"eval":"document.querySelector('.gr8 [data-g=menu]').click(); 1"},{"wait":700},{"shot":"langs-d3.png"},
+{"eval":"document.querySelector('.gr8 [data-g=note]').click(); 1"},{"wait":700},{"shot":"langs-d4.png"},
+{"eval":"document.querySelector('.gr8 [data-g=hud]').click(); 1"},{"wait":700},{"shot":"langs-d5.png"},
+{"eval":"document.querySelector('.gr8 [data-g=tip]').click(); 1"},{"wait":700},{"shot":"langs-d6.png"},
+{"eval":"LANGS.theme('dark'); document.querySelector('#terms').scrollIntoView({behavior:'instant'}); scrollBy({top:700, behavior:'instant'}); 1"},{"wait":700},{"shot":"langs-d7.png"}]

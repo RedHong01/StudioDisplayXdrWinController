@@ -1,0 +1,1 @@
+[{"wait":900,"eval":"(() => { DUO.go(false); F.go(false); document.querySelector('.wrap').hidden = true; return 1; })()"},{"eval":"'== zh-Hant\\n' + SDM.fitText('zh-Hant')"},{"eval":"'== ja\\n' + SDM.fitText('ja')"},{"eval":"'== ko\\n' + SDM.fitText('ko')"}]

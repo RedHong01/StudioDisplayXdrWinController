@@ -1,0 +1,132 @@
+/* 共用的颜色、字体和基础元件。数值来自作品集网站的样式表，深色是对调延伸。 */
+
+/* 只引用本机已装字体，不下载任何文件。EB Garamond 和 Courier Prime 装上后会自动优先使用。 */
+@font-face {
+  font-family: "Red Latin"; font-style: normal; font-weight: 100 500;
+  src: local("EBGaramond-Regular"), local("EB Garamond"), local("GaramondPremrPro-Capt"), local("Garamond Premier Pro Caption"), local("Garamond");
+  unicode-range: U+20-7E, U+A0-FF, U+152-153, U+2013; size-adjust: 107%;
+}
+@font-face {
+  font-family: "Red Latin"; font-style: normal; font-weight: 600 900;
+  src: local("EBGaramond-SemiBold"), local("EB Garamond SemiBold"), local("Garamond Bold"), local("Garamond-Bold");
+  unicode-range: U+20-7E, U+A0-FF, U+152-153, U+2013; size-adjust: 104%;
+}
+@font-face {
+  font-family: "Red Display"; font-style: normal; font-weight: 100 900;
+  src: local("EBGaramond-Regular"), local("EB Garamond"), local("GaramondPremrPro-Disp"), local("Garamond Premier Pro Display"), local("Garamond");
+  unicode-range: U+20-7E, U+A0-FF, U+152-153, U+2013; size-adjust: 107%;
+}
+/* 色带上的西文大字：正体 600，不放大。替身比 EB Garamond 宽 4%，所以缩一点，两种字体一样长 */
+@font-face {
+  font-family: "Red Word"; src: local("EBGaramond-SemiBold"), local("EB Garamond SemiBold");
+  unicode-range: U+20-7E, U+A0-FF, U+152-153, U+2013;
+}
+@font-face {
+  font-family: "Red Word Stand"; src: local("Garamond Bold"), local("Garamond-Bold");
+  unicode-range: U+20-7E, U+A0-FF, U+152-153, U+2013; size-adjust: 96%;
+}
+@font-face {
+  font-family: "Red Mono"; font-style: normal; font-weight: 100 900;
+  src: local("CourierPrime-Regular"), local("Courier Prime"), local("CourierNewPSMT"), local("Courier New");
+  unicode-range: U+20-7E, U+A0-FF, U+152-153, U+2013;
+}
+
+/* 引号、省略号和破折号：中文用中文字体的全宽字形，西文界面用西文字体自己的 */
+@font-face {
+  font-family: "Red Quote"; font-style: normal; font-weight: 100 500;
+  src: local("EBGaramond-Regular"), local("EB Garamond"), local("GaramondPremrPro-Capt"), local("Garamond Premier Pro Caption"), local("Garamond");
+  unicode-range: U+2010-2015, U+2018-201F, U+2026; size-adjust: 107%;
+}
+@font-face {
+  font-family: "Red Quote"; font-style: normal; font-weight: 600 900;
+  src: local("EBGaramond-SemiBold"), local("EB Garamond SemiBold"), local("Garamond Bold"), local("Garamond-Bold");
+  unicode-range: U+2010-2015, U+2018-201F, U+2026; size-adjust: 104%;
+}
+
+:root, .shell {
+  --serif: "Red Latin", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+  --display: "Red Display", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+  --mono: "Red Mono", "Noto Serif SC", "SimSun", monospace;
+  --word: "Red Word", "Red Word Stand", "Garamond", "Sitka Banner", serif;
+}
+.la, .shell.la {
+  --serif: "Red Quote", "Red Latin", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+  --display: "Red Quote", "Red Display", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+}
+:root {
+  --ease: cubic-bezier(.16, 1, .3, 1);
+  --act: #f4a000;    /* 需要你动手 */
+  --fail: #ff514d;   /* 没修好 */
+  --done: #1ed860;   /* 刚修好 */
+  --on: #001122;     /* 色带上的字 */
+}
+
+.t-light {
+  --paper: #f8f7f5; --soft: #efede9; --ink: #454545; --strong: #001122;
+  --muted: rgb(0 17 34 / .66); --rule: #001122; --faint: rgb(0 17 34 / .26); --inv: #f8f7f5;
+  --desk: #d3d6d8; --bar: #eceded; --shadow: 0 1px 2px rgb(0 17 34 / .12), 0 18px 40px -12px rgb(0 17 34 / .34);
+  color-scheme: light;
+}
+.t-dark {
+  --paper: #001122; --soft: #0d2033; --ink: #d9d7d2; --strong: #f8f7f5;
+  --muted: rgb(248 247 245 / .68); --rule: rgb(248 247 245 / .82); --faint: rgb(248 247 245 / .3); --inv: #001122;
+  --desk: #27303a; --bar: #0b1017; --shadow: 0 1px 2px rgb(0 0 0 / .5), 0 18px 40px -12px rgb(0 0 0 / .7);
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; }
+button:disabled { cursor: default; }
+p, h1, h2, h3, h4, dl, dd, ol, ul { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+
+/* 面板和窗口的外壳：直角、1px 边线 */
+.shell {
+  position: relative; background: var(--paper); color: var(--ink); font-family: var(--serif);
+  font-size: 14px; line-height: 21px; font-variant-numeric: lining-nums; border: 1px solid var(--rule);
+  box-shadow: var(--shadow); -webkit-font-smoothing: antialiased; text-align: left;
+}
+.shell :focus { outline: none; }
+.shell :focus-visible { outline: 2px solid var(--strong); outline-offset: 3px; }
+.mono { font-family: var(--mono); font-size: 12.5px; line-height: 16px; letter-spacing: -.01em; }
+.mut { color: var(--muted); }
+.str { color: var(--strong); }
+
+/* 文字按钮：下划线来自网站的 Contact Me */
+.lnk { color: var(--strong); padding: 5px 0; margin: -5px 0; background: linear-gradient(currentColor, currentColor) 0 calc(100% - 4px) / 100% 1px no-repeat; transition: background-size .28s var(--ease); white-space: nowrap; }
+.lnk:hover { background-size: 0 1px; background-position: 100% calc(100% - 4px); }
+/* 主按钮：实心方块 */
+.btn { background: var(--strong); color: var(--inv); padding: 7px 16px 8px; line-height: 20px; white-space: nowrap; transition: box-shadow .16s; }
+.btn:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--strong) 28%, transparent); }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+
+/* 色带：只在需要你动手、没修好、刚修好时出现 */
+.band { border-block: 1px solid var(--rule); }
+.band[data-tone="act"] { --band: var(--act); }
+.band[data-tone="fail"] { --band: var(--fail); }
+.band[data-tone="done"] { --band: var(--done); }
+.band[data-tone="act"], .band[data-tone="fail"], .band[data-tone="done"] {
+  background: var(--band); color: var(--on); --strong: var(--on); --ink: var(--on); --muted: rgb(0 17 34 / .82); --inv: #f8f7f5; --rule: var(--on); --paper: var(--band);
+}
+.band[data-tone="calm"] { background: var(--soft); }
+
+/* 文字开关：开 / 关 */
+.sw { display: inline-flex; gap: 10px; }
+.sw i { font-style: normal; color: var(--muted); padding: 2px 0; border-bottom: 1px solid transparent; }
+.sw[aria-checked="true"] i:first-child, .sw[aria-checked="false"] i:last-child { color: var(--strong); border-bottom-color: currentColor; }
+
+canvas.dots { display: block; image-rendering: pixelated; }
+
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* 桌面一角，仅用于展示面板的位置 */
+.desk { background: var(--desk); padding: 32px 20px 0; display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; }
+.desk > .shell { margin-bottom: 12px; }
+.bar { align-self: stretch; margin: 0 -20px; height: 48px; background: var(--bar); display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding-right: 14px; color: var(--ink); font: 12px/16px "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif; }
+.bar .ti { width: 32px; height: 32px; display: grid; place-items: center; color: var(--strong); }
+.bar .ti.me { background: color-mix(in srgb, var(--strong) 10%, transparent); }
+.bar .ph { opacity: .45; }
+.bar .ck { margin-left: 8px; text-align: right; }
+.bar svg, .icons svg { display: block; width: 16px; height: 16px; }
+
+@media (prefers-reduced-motion: reduce) { .shell *, .shell { transition: none !important; animation: none !important; } }

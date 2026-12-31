@@ -7,28 +7,15 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-function Test-IsAdministrator {
-    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
-    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-}
+. (Join-Path $PSScriptRoot "StudioDisplayProcess.ps1")
 
-if (-not (Test-IsAdministrator) -and $Elevate) {
-    $powershellExe = Join-Path $PSHOME "powershell.exe"
-    $args = @(
-        "-NoProfile",
-        "-ExecutionPolicy", "Bypass",
-        "-File", "`"$PSCommandPath`"",
-        "-Subject", "`"$Subject`""
-    )
-
-    if (-not [string]::IsNullOrWhiteSpace($Thumbprint)) {
-        $args += "-Thumbprint"
-        $args += "`"$Thumbprint`""
-    }
-
-    Start-Process -FilePath $powershellExe -Verb RunAs -ArgumentList $args -ErrorAction Stop
-    Write-Host "Elevated certificate removal was launched."
+if ($Elevate -and -not (Test-IsAdministrator)) {
+    $arguments = @("-Subject", "`"$Subject`"")
+    if ($Thumbprint) { $arguments += "-Thumbprint", "`"$Thumbprint`"" }
+    if ($WhatIfPreference) { $arguments += "-WhatIf" }
+    $process = Start-StudioDisplayScript -Path $PSCommandPath -Arguments $arguments -Elevated
+    $process.WaitForExit()
+    Write-Host "The removal with administrator rights has ended."
     exit 0
 }
 
@@ -41,9 +28,9 @@ if (Test-IsAdministrator) {
     )
 }
 
-$removed = 0
+$found = 0
 foreach ($store in $stores) {
-    $matches = Get-ChildItem -Path $store -ErrorAction SilentlyContinue |
+    $certificates = Get-ChildItem -Path $store -ErrorAction SilentlyContinue |
         Where-Object {
             if (-not [string]::IsNullOrWhiteSpace($Thumbprint)) {
                 $_.Thumbprint -eq $Thumbprint
@@ -53,16 +40,16 @@ foreach ($store in $stores) {
             }
         }
 
-    foreach ($certificate in $matches) {
+    foreach ($certificate in $certificates) {
+        $found++
         $target = Join-Path $store $certificate.Thumbprint
         if ($PSCmdlet.ShouldProcess($target, "Remove Studio Display local signing certificate")) {
             Remove-Item -LiteralPath $target -Force
-            $removed++
             Write-Host "Removed certificate $($certificate.Thumbprint) from $store"
         }
     }
 }
 
-if ($removed -eq 0) {
+if ($found -eq 0) {
     Write-Host "No matching Studio Display local signing certificate was found."
 }

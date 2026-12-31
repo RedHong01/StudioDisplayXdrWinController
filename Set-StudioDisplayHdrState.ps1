@@ -5,8 +5,16 @@ param(
     [switch]$EnableAdvancedColorFallback,
     [switch]$ForcePacketWhenUnsupported,
     [switch]$SkipVerification,
-    [switch]$RequireStudioDisplayOnly
+    [switch]$RequireStudioDisplayOnly,
+    [switch]$StudioDisplayOnly,
+    [switch]$SkipDxDiagFallback
 )
+
+# Switches HDR on every lit display, unless one of these says otherwise:
+# - -RequireStudioDisplayOnly does nothing while anything but the XDR is lit (exit code 5).
+# - -StudioDisplayOnly switches the XDR alone, whatever else is lit, and judges the result by the XDR alone. The built-in
+#   panel often has no HDR, which would otherwise count as a failure (exit code 4).
+# -SkipDxDiagFallback does not ask dxdiag when Windows does not tell the colour state. It takes up to 25 seconds.
 
 $ErrorActionPreference = "Stop"
 
@@ -234,13 +242,42 @@ function Convert-LuidToString {
     return ("{0:x8}:{1:x8}" -f $Luid.HighPart, $Luid.LowPart)
 }
 
+# Names a display as StudioDisplayHid.ps1 does.
+function Get-PathTargetKey {
+    param([Parameter(Mandatory = $true)][StudioDisplayHdrStateNative+DISPLAYCONFIG_PATH_INFO]$Path)
+
+    return "$(Convert-LuidToString -Luid $Path.targetInfo.adapterId):$($Path.targetInfo.id)"
+}
+
+# Returns the key of the XDR if HDR may be switched there now, otherwise nothing.
+function Get-XdrTargetKey {
+    $connection = Get-StudioDisplayConnectionSnapshot
+    $isLit = if ($RequireStudioDisplayOnly) { $connection.ExternalOnly } else { $connection.StudioActive }
+    if ($connection.Known -and $isLit) { return $connection.StudioTargetKey }
+}
+
+# The probe writes one paragraph for each lit display. Returns the lines of the XDR.
+function Select-XdrParagraph {
+    param([string[]]$Line)
+
+    $adapter, $id = $xdrKey -split ':(?=\d+$)'
+    foreach ($paragraph in ($Line -join "`n") -split '\n[^\S\n]*\n') {
+        if ($paragraph -match "(?m)^TargetAdapter[^\S\n]*:[^\S\n]*$adapter[^\S\n]*$" -and
+            $paragraph -match "(?m)^TargetId[^\S\n]*:[^\S\n]*$id[^\S\n]*$") { $paragraph -split "\n" }
+    }
+}
+
 function Invoke-AdvancedColorProbe {
     if (-not (Test-Path -LiteralPath $advancedColorProbe)) {
         return $null
     }
 
+    $arguments = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $advancedColorProbe)
+    if ($SkipDxDiagFallback) { $arguments += "-SkipDxDiagFallback" }
     try {
-        return @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $advancedColorProbe -IncludeDxDiag 2>$null)
+        $lines = @(& powershell.exe @arguments 2>$null)
+        if ($StudioDisplayOnly) { return @(Select-XdrParagraph -Line $lines) }
+        return $lines
     }
     catch {
         return $null
@@ -278,14 +315,8 @@ function Get-AdvancedColorPreflight {
     }
 
     $text = ($probe -join "`n")
-    $hdrSupportedTrue = (
-        $text -match '(?m)^[^\S\r\n]*HighDynamicRangeSupported[^\S\r\n]*:[^\S\r\n]*True[^\S\r\n]*$' -or
-        $text -match '(?m)^[^\S\r\n]*HdrSupport[^\S\r\n]*:[^\S\r\n]*(Supported|HDR Supported)[^\S\r\n]*$'
-    )
-    $hdrSupportedFalse = (
-        $text -match '(?m)^[^\S\r\n]*HighDynamicRangeSupported[^\S\r\n]*:[^\S\r\n]*False[^\S\r\n]*$' -or
-        $text -match '(?m)^[^\S\r\n]*HdrSupport[^\S\r\n]*:[^\S\r\n]*Not Supported[^\S\r\n]*$'
-    )
+    $hdrSupportedTrue = $text -match '(?m)^[^\S\r\n]*HighDynamicRangeSupported[^\S\r\n]*:[^\S\r\n]*True[^\S\r\n]*$'
+    $hdrSupportedFalse = $text -match '(?m)^[^\S\r\n]*HighDynamicRangeSupported[^\S\r\n]*:[^\S\r\n]*False[^\S\r\n]*$'
     return [pscustomobject]@{
         Output = $probe
         HdrSupportKnown = [bool]($hdrSupportedTrue -or $hdrSupportedFalse)
@@ -302,11 +333,13 @@ function Get-AdvancedColorPreflight {
 }
 
 $desiredState = [bool]$Enable
-if ($RequireStudioDisplayOnly) {
+$xdrKey = $null
+if ($RequireStudioDisplayOnly -or $StudioDisplayOnly) {
     . (Join-Path $scriptRoot "StudioDisplayHid.ps1")
-    $expectedStudioTarget = Get-StudioDisplayConnectionSnapshot
-    if (-not ($expectedStudioTarget.Known -and $expectedStudioTarget.ExternalOnly -and $expectedStudioTarget.StudioTargetKey)) {
-        Write-Warning "Studio Display XDR is not the only verified active display. Deferring the HDR request."
+    $xdrKey = Get-XdrTargetKey
+    if (-not $xdrKey) {
+        $reason = if ($RequireStudioDisplayOnly) { "is not the only verified active display" } else { "is not lit, or there is more than one" }
+        Write-Warning "Studio Display XDR $reason. Deferring the HDR request."
         exit 5
     }
 }
@@ -321,14 +354,10 @@ if (-not $paths) {
 }
 
 $preflight = Get-AdvancedColorPreflight
-if ($RequireStudioDisplayOnly) {
-    $currentStudioTarget = Get-StudioDisplayConnectionSnapshot
-    $activeTargetKey = if ($paths.Count -eq 1 -and $paths[0].targetInfo.targetAvailable) {
-        $target = $paths[0].targetInfo
-        "{0:X8}:{1:X8}:{2}" -f $target.adapterId.HighPart, $target.adapterId.LowPart, $target.id
-    }
-    if (-not ($currentStudioTarget.Known -and $currentStudioTarget.ExternalOnly -and
-        $activeTargetKey -eq $expectedStudioTarget.StudioTargetKey -and $activeTargetKey -eq $currentStudioTarget.StudioTargetKey)) {
+if ($xdrKey) {
+    # The displays can change while the probe runs.
+    $xdrPaths = @($paths | Where-Object { $_.targetInfo.targetAvailable -and (Get-PathTargetKey -Path $_) -eq $xdrKey })
+    if ($xdrPaths.Count -ne 1 -or ($RequireStudioDisplayOnly -and $paths.Count -ne 1) -or (Get-XdrTargetKey) -ne $xdrKey) {
         Write-Warning "Studio Display XDR topology changed during HDR preflight. Deferring the HDR request."
         exit 5
     }
@@ -343,6 +372,7 @@ $skipHdrPacketBecauseUnsupported = [bool](
 $results = New-Object System.Collections.Generic.List[object]
 for ($index = 0; $index -lt $paths.Count; $index++) {
     $path = $paths[$index]
+    if ($xdrKey -and (Get-PathTargetKey -Path $path) -ne $xdrKey) { continue }
     $hdrPacketSize = 0
     $advancedPacketSize = 0
     $wcgPacketSize = 0

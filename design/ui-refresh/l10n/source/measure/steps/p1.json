@@ -1,0 +1,1 @@
+[{"wait":900,"eval":"DUO.go(false); F.go(false); PIC([['zh','replug'],['zh-Hant','replug'],['ja','replug'],['ko','replug']])"},{"wait":400,"shot":"p-cjk.png","clip":"document.querySelector('#pic')"},{"eval":"PIC([['en','replug'],['de','replug'],['fr','replug'],['es','replug']])"},{"wait":400,"shot":"p-lat.png","clip":"document.querySelector('#pic')"}]

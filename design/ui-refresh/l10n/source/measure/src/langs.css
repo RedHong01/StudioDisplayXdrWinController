@@ -1,0 +1,186 @@
+/* 八种语言的预览页。样子和原型页一样，这里只写它没有的部分；名字都带 8，不和别处重名 */
+em, i, cite, address, dfn { font-style: normal; }
+/* 说明文字里会出现韩文按钮名，中文字体没有这些字，后面补上韩文字体 */
+body { --serif: "Red Latin", "Noto Serif SC", "Source Han Serif SC", "SimSun", "Noto Serif KR", "Batang", "Malgun Gothic", serif; font-family: var(--serif); }
+.wrap { max-width: 1960px; }
+/* 上面的格子画出来会变高：浏览器拿正在看的内容当定位点，停住不动的几块不能当定位点 */
+.rail, .bar8, .head8, .tell8 { overflow-anchor: none; }
+/* 停住不动的几条有多高，由页面量好放在 --bar8、--head8 里。跳过去、按 Tab 过去，都停在它们下面 */
+html { scroll-padding: var(--bar8, 52px) 0 84px; }
+#all { padding-bottom: 0; margin-bottom: 52px; }
+.cap8 { color: var(--muted); flex: none; }
+/* 别种语言的字，用那种语言自己的字体 */
+.x8 { font-family: var(--serif); }
+
+/* ---------- 左边 ---------- */
+.rail h1 { writing-mode: horizontal-tb; letter-spacing: 0; margin: 0 0 24px; }
+.rail .big8 { display: block; writing-mode: vertical-rl; letter-spacing: 6px; margin: 0 0 8px -3px; }
+.rail .sub8 { display: block; font: 400 21px/30px var(--display); }
+
+/* ---------- 顶上的语言：一直在，管第二到第四节 ---------- */
+.bar8 { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 24px; margin: 0 -32px 0 -24px; padding: 0 32px 0 24px; background: var(--paper); }
+.bar8::after { content: ""; position: absolute; left: 24px; right: 32px; bottom: 0; height: 1px; background: var(--rule); }
+.bar8 .cap8 { font-size: 15px; line-height: 24px; }
+.bar8 .seg { gap: 0 clamp(13px, 1.9vw, 30px); }
+.bar8 .seg button { font-size: 17px; line-height: 24px; padding: 14px 0 11px; }
+.bar8 .toc8 { display: none; margin-left: auto; } /* 左边的目录收起来以后才需要它 */
+section.s { scroll-margin-top: -1px; } /* 让这一节上面的线正好叠在语言栏的线上 */
+section.s > header p { max-width: 50em; }
+
+/* ---------- 小的选择：一条细线表示选中，和左下角的深浅色一样 ---------- */
+.ctl8 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 44px; }
+.ctl8 > div { display: flex; align-items: baseline; gap: 0 18px; }
+.ctl8 .seg { gap: 0 18px; }
+.ctl8 .seg button { padding: 5px 0; line-height: 24px; border-bottom-width: 1px; }
+.ctl8 .seg + .seg { padding-left: 18px; position: relative; }
+.ctl8 .seg + .seg::before { content: ""; position: absolute; left: 0; top: 9px; height: 16px; width: 1px; background: var(--faint); }
+.seg small { font-size: .78em; color: var(--muted); }
+main .lnk:focus-visible, main .sw:focus-visible { outline: 2px solid var(--strong); outline-offset: 3px; }
+
+/* ---------- 一 同一个时刻 ---------- */
+.sc8 { display: flex; align-items: flex-start; gap: 18px; margin: 12px 0 14px; }
+.sc8 .pl-go { margin-top: 6px; }
+.sc8 .seg { gap: 0 18px; }
+/* 选中的状态下面那条线，走到头就换下一个 */
+.sc8 .seg button[aria-pressed="true"] { border-bottom-color: transparent; background: linear-gradient(var(--strong), var(--strong)) 0 100% / calc(var(--pp, 1) * 100%) 3px no-repeat border-box, linear-gradient(var(--faint), var(--faint)) 0 100% / 100% 1px no-repeat border-box; }
+.st8 { display: grid; grid-template-columns: repeat(var(--nn), calc(var(--ww) * var(--zz) * 1px)); justify-content: center; gap: 22px var(--gg, 20px); background: var(--desk); padding: 20px 16px 30px; }
+.c8 { margin: 0; width: calc(var(--cw) * var(--zz) * 1px); }
+.c8 figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; height: 30px; color: var(--strong); font-size: 17px; line-height: 24px; white-space: nowrap; }
+.c8 figcaption .mono { font-size: 12.5px; }
+.c8 .v8 { min-height: calc(var(--hh) * var(--zz) * 1px); }
+.c8 .v8 > .shell { zoom: var(--zz); }
+.c8 .v8.two8 { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: flex-end; min-height: 0; }
+.v8.two8 > .shell + .shell { margin: 0 -1px 44px 0; }
+.mn.low8 { width: 176px; } .mn.low8[data-l="de"], .mn.low8[data-l="fr"], .mn.low8[data-l="es"] { width: 200px; }
+.still8 { margin: 0 0 14px; color: var(--muted); }
+.still8:empty { display: none; }
+.say8 { display: none; } /* 窄窗口里才出现：修复窗口上的字，用正常大小再写一遍 */
+
+/* ---------- 二 修复过程 ---------- */
+#film .stage { align-items: flex-start; padding-block: 28px; min-height: calc(var(--hh) * var(--zz, 1) * 1px + 56px); cursor: pointer; }
+#film .stage > .shell { zoom: var(--zz, 1); }
+#film .ctl8 { padding-top: 10px; }
+
+/* ---------- 三 试一试 ---------- */
+#try .dt { height: calc(var(--hh) * 1px); zoom: var(--dz, 1); }
+#try .dt .at.win > .shell { zoom: var(--wz, 1); }
+#try .hint { display: none; } /* 换成下面自己画的一行：按钮名用那种语言，后面跟中文 */
+.dt .sysw .in3 b:empty { display: none; }
+.dt .ln8 { display: block; height: 9px; margin: 14px 0; background: var(--faint); opacity: .55; }
+.tell8 { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 32px; padding: 14px 0 6px; }
+@media (min-height: 640px) { .tell8 { position: sticky; bottom: 0; z-index: 12; margin: 0 -1px; padding-inline: 1px; background: var(--paper); box-shadow: 0 -1px var(--faint); } } /* 桌面比窗口高的时候，这一行也一直看得见 */
+.tell8 .now8 { min-height: 52px; line-height: 26px; } /* 两行的地方一直留着，字多字少下面都不动 */
+.tell8 .now8 b { font-weight: 600; color: var(--strong); font-size: 18px; margin-right: 14px; }
+.tell8 > div { display: flex; gap: 22px; align-self: start; }
+#try .world { border-top: 1px solid var(--faint); margin-top: 4px; padding: 14px 0 0; }
+.pairs8 { min-height: 90px; padding-top: 12px; line-height: 26px; color: var(--muted); }
+.pairs8 > span { display: inline-block; margin-right: 22px; }
+.pairs8 .x8 { color: var(--strong); margin-right: 7px; }
+.q8 { color: var(--strong); }
+
+/* ---------- 四 全部状态 ---------- */
+.head8 { position: sticky; top: var(--bar8, 52px); z-index: 20; background: var(--paper); margin: 0 -8px; padding: 0 8px 10px; }
+.head8 .top8 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 32px; }
+.head8 .with8 { display: flex; align-items: baseline; gap: 14px; }
+.head8 .with8 > [hidden] { display: none; }
+.head8 .sw i { padding: 2px 0; }
+.head8 .sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; min-height: 26px; padding-top: 8px; font-size: 15px; line-height: 24px; }
+.head8 .sub:empty { display: none; }
+.head8 .sub .lnk { padding: 1px 0; margin: 0; background-position: 0 100%; background-size: 0 1px; }
+.head8 .sub .lnk:hover { background-size: 100% 1px; background-position: 0 100%; }
+.head8 .sub small { color: var(--muted); font-size: 13px; }
+.sheet.sh8 { display: grid; grid-template-columns: repeat(var(--nn), minmax(0, 1fr)); gap: 32px 28px; }
+.sh8 h4 { grid-column: 1 / -1; margin: 14px 0 -10px; padding-top: 12px; border-top: 1px solid var(--rule); font: 400 20px/28px var(--display); color: var(--strong); scroll-margin-top: calc(var(--head8, 94px) + 4px); }
+.sh8 h4:first-child { margin-top: 0; padding-top: 0; border: 0; }
+.p8 { display: flex; align-items: flex-start; gap: 12px; min-height: calc(var(--eh8) * var(--zz) * 1px); }
+.p8.ok8 { min-height: 0; }
+.p8 > :not(.say8) { zoom: var(--zz); flex: none; }
+.p8 > [hidden] { display: none; }
+.sheet.sh8 .nt { width: 276px; font-family: var(--sys, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif); }
+.tip8 { width: 100%; border-collapse: collapse; background: var(--bar); font: 14px/21px "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.tip8 td { padding: 7px 24px 8px 0; border-bottom: 1px solid var(--faint); vertical-align: baseline; color: var(--ink); }
+.tip8 tr:last-child td { border: 0; }
+.tip8 td:first-child { width: 44px; padding: 0 0 0 16px; vertical-align: middle; color: var(--strong); } .tip8 svg { width: 16px; height: 16px; display: block; }
+.tip8 .t1 { width: 46%; color: var(--strong); font-family: var(--sys, inherit); }
+.tip8 td:last-child { width: 72px; text-align: right; padding-right: 16px; color: var(--muted); }
+.sh8 > .wide8 { grid-column: 1 / -1; min-width: 0; }
+
+/* ---------- 五 色带上的字 ---------- */
+.w8 { width: 100%; border-collapse: separate; border-spacing: 0 3px; table-layout: fixed; }
+.w8 th { width: var(--side, 92px); padding: 8px 12px 0 0; text-align: left; vertical-align: top; font-weight: 400; font-size: 17px; line-height: 24px; color: var(--strong); white-space: nowrap; }
+.w8 td { padding: 0; height: calc(var(--bh) * var(--bb) * 1px); vertical-align: top; }
+.w8 .shell { zoom: var(--bb); width: 88px; border: 0; box-shadow: none; background: none; display: block; height: calc(var(--bh) * 1px); }
+.w8 .c-ban { width: 100%; height: 100%; padding: 20px 0 0; border: 0; justify-content: flex-start; }
+.w8 td + td .c-ban { border-left: 2px solid var(--rule); }
+.w8 td:last-child .c-ban { border-right: 2px solid var(--rule); }
+.w8 tr .c-ban { border-block: 2px solid var(--rule); }
+.w8 td:nth-child(2) .c-ban { border-left: 2px solid var(--rule); }
+.w8 .c-tail, .w8 .pb { display: none; }
+.t-light .w8 td + td + td .c-ban[data-tone="none"], .t-light .w8 td + td + td .c-ban[data-tone="run"] { border-left-color: rgb(248 247 245 / .34); } /* 深色的几条挨在一起，中间留一根浅的线 */
+.far8 { position: relative; } .far8.on { overflow-x: auto; } .far8.on th { position: sticky; left: 0; z-index: 2; background: var(--paper); font-size: 15.5px; padding-right: 8px; } /* 放不下时表格自己左右滑，语言名字留在左边 */
+.roll8 { margin: 0 0 10px; color: var(--muted); } .roll8[hidden] { display: none; }
+.key8 { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 0 0 12px var(--side, 92px); color: var(--strong); font-size: 15px; line-height: 24px; }
+.key8 .c-ban { display: inline-block; width: 15px; height: 15px; padding: 0; margin-right: 9px; vertical-align: -2px; border: 1px solid var(--rule); }
+
+/* ---------- 六 术语和检查结果。地方够就是表格，不够就一种语言一段，不用左右滑 ---------- */
+#terms .out8 { container-type: inline-size; }
+h3.h8 { font: 400 22px/30px var(--display); color: var(--strong); margin: 0 0 10px; }
+.t8 + h3.h8, .two8b { margin-top: 40px; }
+.t8 { width: 100%; border-collapse: collapse; }
+.t8 th { text-align: left; font: 400 15px/22px var(--serif); color: var(--muted); padding: 0 20px 8px 0; border-bottom: 1px solid var(--rule); vertical-align: bottom; }
+.t8 th small { display: block; font-size: 13px; line-height: 18px; }
+.t8 td { vertical-align: baseline; padding: 9px 20px 10px 0; border-bottom: 1px solid var(--faint); color: var(--strong); font-size: 17px; line-height: 24px; }
+.t8 .lz-hant, .t8 .lja, .t8 .lko { white-space: nowrap; } /* 中日韩的词不从中间断开 */
+.t8 td:last-child, .t8 th:last-child { padding-right: 0; }
+.t8 td:first-child { white-space: nowrap; }
+.t8 td small { display: block; font-size: 13.5px; line-height: 19px; color: var(--muted); }
+.t8 td.n8 { font-variant-numeric: lining-nums tabular-nums; }
+.t8 td.f8 { font-size: 16px; }
+.two8b { display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; }
+.two8b li { position: relative; padding: 8px 0 9px 26px; border-bottom: 1px solid var(--faint); text-wrap: pretty; }
+.two8b li::before { content: ""; position: absolute; left: 0; top: 14px; width: 13px; height: 13px; background: var(--strong); }
+.two8b .open8 li { color: var(--strong); }
+.two8b .open8 li::before { background: none; box-shadow: inset 0 0 0 1px var(--strong); }
+.date8 { margin-top: 14px; color: var(--muted); }
+
+@container (max-width: 1060px) { .terms8 td { font-size: 15.5px; } .terms8 th, .terms8 td { padding-right: 9px; } .terms8 td small { font-size: 12.5px; } .terms8 th:nth-child(5) { min-width: 86px; } }
+@container (max-width: 880px) {
+  .t8, .t8 tbody, .t8 tr, .t8 td { display: block; } .t8 thead { display: none; }
+  .t8 tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 0 40px; border-top: 1px solid var(--rule); }
+  .t8 tr { padding: 11px 0 12px; border-bottom: 1px solid var(--faint); }
+  .t8 td, .t8 td:last-child { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 0 12px; padding: 3px 0; border: 0; font-size: 16px; } .t8.nums8 td { grid-template-columns: 10.5em minmax(0, 1fr); }
+  .t8 td[data-th]::before { content: attr(data-th); color: var(--muted); font: 400 15px/24px var(--serif); }
+  .t8 td:first-child { display: block; padding-bottom: 4px; font-size: 19px; }
+}
+
+@media (max-width: 1240px) {
+  .pairs8 { min-height: 116px; }
+  #film .pl-films { gap: 0 15px; }
+}
+/* 窄窗口：目录、名字和深浅色排到最上面，语言栏右边有“目录”带人回去 */
+@media (max-width: 1040px) {
+  .bar8 { margin: 0 -20px; padding: 0 20px; } .bar8::after { left: 20px; right: 20px; } .bar8 .toc8 { display: inline-block; }
+  .rail { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 12px 20px; padding-bottom: 6px; } .rail > div:first-child { display: contents; }
+  .rail h1 { display: flex; align-items: baseline; gap: 14px; margin: 0; } .rail .big8 { writing-mode: horizontal-tb; margin: 0; }
+  .rail nav { grid-row: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 20px; } .rail nav::before, .rail nav a::before, .rail nav .here { display: none; } .rail nav a { padding: 5px 0; font-size: 16px; color: var(--strong); }
+  .two8b { grid-template-columns: 1fr; gap: 28px; }
+}
+@media (max-width: 940px) {
+  .bar8 { top: -28px; } .bar8 .cap8 { flex: 0 0 100%; padding-top: 4px; } /* 说明那一行滚上去，名字留下 */
+  .ctl8 > div { flex-wrap: wrap; } .ctl8 .seg + .seg { flex: 0 0 calc(100% - 50px); margin-left: 50px; padding-left: 0; } .ctl8 .seg + .seg::before { display: none; } /* 语言另起一行 */
+}
+@media (max-width: 760px) { .dt .at.win { left: 12px; top: 16px; } .dt .at.menu { right: 8px; } .dt .at.ext { left: 12px; right: 12px; width: auto; } }
+@media (max-width: 720px) {
+  .bar8 { gap: 0 14px; } .bar8 .seg { flex: 1; gap: 0 14px; } .bar8 .seg button { font-size: 16px; padding: 6px 0 4px; } .bar8 .toc8 { font-size: 16px; }
+  .sc8 .seg button, #film .pl-films button { padding: 5px 0 4px; }
+  .say8 { display: block; margin: 10px 0 0; min-height: 168px; color: var(--strong); font-size: 15.5px; line-height: 24px; } .say8:empty, .say8[hidden] { display: none; }
+  .p8 > .say8, #try .say8 { min-height: 0; margin-bottom: 10px; }
+  .pl-bar { flex-wrap: wrap; gap: 4px 20px; } .pl-time { order: 3; flex: 0 0 100%; min-width: 0; text-align: left; }
+  .tell8 { grid-template-columns: 1fr; gap: 2px 0; padding-top: 10px; } .tell8 .now8 { min-height: 78px; line-height: 25px; } .tell8 .now8 b { margin-right: 10px; }
+  .head8 { position: static; padding-bottom: 14px; }
+  .pile8 .p8 { flex-direction: column; } .sheet.sh8.pile8 .nt { width: 100%; }
+  .pile8 .tip8, .pile8 .tip8 tbody { display: block; } .pile8 .tip8 tr { display: grid; grid-template-columns: 40px 1fr; padding: 7px 0 8px; border-bottom: 1px solid var(--faint); } .pile8 .tip8 td { width: auto; padding: 0 12px 0 0; border: 0; } .pile8 .tip8 td:first-child { padding: 3px 0 0 14px; } .pile8 .tip8 td:nth-child(3) { grid-area: 2 / 2; } .pile8 .tip8 td:last-child { grid-area: 3 / 2; text-align: left; }
+  .key8 { margin-left: 0; gap: 2px 22px; }
+}
+/* Windows 里关掉动画，页面自己的过渡也不放 */
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

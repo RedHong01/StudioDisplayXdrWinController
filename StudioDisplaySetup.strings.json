@@ -1,0 +1,330 @@
+{
+  "zh-CN": {
+    "name": "悬线",
+    "label": ["安装 {name}", "移除 {name}"],
+    "word": { "install": "安装", "update": "更新", "remove": "移除", "installing": "正在安装", "updating": "正在更新", "removing": "正在移除", "installed": "装好了", "updated": "更新好了", "removed": "已移除", "failed": "没有装上", "kept": "没有移除" },
+    "steps": { "install": ["检查", "停下旧版", "放好文件", "Windows 许可", "打开"], "remove": ["检查", "停下来", "Windows 许可", "删除文件", "核对"] },
+    "ask": {
+      "install": ["安装 {name}", "它管外接的 Studio Display：5K60、HDR 和亮度，出了问题会自己修。修的时候屏幕会黑几次，插在显示器上的移动硬盘也会断开。"],
+      "update": ["更新到 {new}", "现在装的是 {old}。你的设置会留着。"],
+      "same": ["重新安装 {new}", "这个版本已经装着。重新装一次会换掉所有文件，你的设置会留着。"],
+      "remove": ["移除 {name}？", "程序、设置和日志都会删掉，开机启动和右键入口也一起去掉。"],
+      "driver": ["显示器驱动也移除吗？", "修复时装过一个驱动和它的证书，让 5K60 一直可以选。移除以后，分辨率可能变低。"]
+    },
+    "uac": ["轮到你：", "Windows 会问一次许可，程序名是“Windows PowerShell”，请点“是”。"],
+    "run": {
+      "check": ["检查", "看文件齐不齐，有没有正在进行的修复。"],
+      "stop": ["停下正在用的版本", "图标会消失一会儿，亮度键也会停几秒。"],
+      "files": ["放好文件", "几秒钟就好。"],
+      "permission": ["等 Windows 的许可", "自动修复要用到它。不点“是”也能装，只是以后不会自己修。"],
+      "open": ["打开 {name}", "第一次要几秒钟。"],
+      "removeStop": ["停下 {name}", "图标会消失。"],
+      "removePermission": ["等 Windows 的许可", "自动修复的任务要有许可才能删掉。"],
+      "removeFiles": ["删除文件", "程序、设置和日志。"],
+      "removeCheck": ["核对", "看有没有留下什么。"]
+    },
+    "done": {
+      "install": ["{name} 已经装好", "图标在任务栏右下角的 ^ 里，可以拖出来。"],
+      "noTask": ["{name} 已经装好", "还没有得到许可，所以不会自己修复。以后可以在面板里给。"],
+      "notRunning": ["{name} 已经装好", "它还没有启动。点“打开面板”，或者重新登录 Windows。"],
+      "remove": ["{name} 已经移除", "程序、设置和日志都删掉了。"],
+      "kept": ["{name} 已经移除", "显示器驱动和它的证书留着，5K60 照样可以选。"],
+      "left": ["{name} 已经移除", "有些东西没能删掉：{why}"]
+    },
+    "fail": {
+      "repair": ["正在修复显示器", "等这次修复结束，再试一次。"],
+      "stop": ["旧版停不下来", "没有得到 Windows 的许可，什么都没改。"],
+      "damaged": ["安装文件不完整", "请重新下载一次。"],
+      "held": ["有文件正被占用", "{why} 换不掉。{name} 已经停下，只更新了一部分。关掉占用它的程序，或者等一会儿，再试一次。"],
+      "other": ["中途停了", "{why}"]
+    },
+    "btn": { "install": "安装", "update": "更新", "same": "重新安装", "remove": "移除", "cancel": "取消", "again": "再试一次", "open": "打开面板", "close": "关闭", "log": "安装日志", "keepDriver": "留着驱动", "dropDriver": "一起移除" }
+  },
+  "en": {
+    "name": "Dropline",
+    "label": ["Install {name}", "Remove {name}"],
+    "word": { "install": "Install", "update": "Update", "remove": "Remove", "installing": "Installing", "updating": "Updating", "removing": "Removing", "installed": "Installed", "updated": "Up to date", "removed": "Removed", "failed": "Not installed", "kept": "Not removed" },
+    "steps": { "install": ["Check", "Stop the old version", "Copy the files", "Permission", "Open"], "remove": ["Check", "Stop", "Permission", "Delete the files", "Check again"] },
+    "ask": {
+      "install": ["Install {name}", "It looks after an external Studio Display: 5K60, HDR and brightness, and repairs them when something is missing. A repair turns the screen black a few times and disconnects drives on the display."],
+      "update": ["Update to {new}", "Version {old} is installed. Your settings stay."],
+      "same": ["Install {new} again", "This version is installed already. All files are replaced, and your settings stay."],
+      "remove": ["Remove {name}?", "The app, its settings and its logs are deleted, and it no longer starts with Windows."],
+      "driver": ["Remove the monitor driver, too?", "A repair has installed a driver with a certificate, which keeps 5K60 available. Without it the resolution can drop."]
+    },
+    "uac": ["Your turn: ", "Windows asks for permission once. The program is called “Windows PowerShell”. Choose “Yes”."],
+    "run": {
+      "check": ["Checking", "Are all files there, and is no repair running?"],
+      "stop": ["Stopping the present version", "Its icon disappears for a moment, and the brightness keys pause for a few seconds."],
+      "files": ["Copying the files", "This takes a few seconds."],
+      "permission": ["Waiting for Windows", "Automatic repair needs this permission. Without it the app works, but it does not repair by itself."],
+      "open": ["Opening {name}", "The first time takes a few seconds."],
+      "removeStop": ["Stopping {name}", "Its icon disappears."],
+      "removePermission": ["Waiting for Windows", "The task for automatic repair can only be deleted with permission."],
+      "removeFiles": ["Deleting the files", "The app, its settings and its logs."],
+      "removeCheck": ["Checking again", "Is anything left?"]
+    },
+    "done": {
+      "install": ["{name} is installed", "Its icon is behind the ^ at the right end of the taskbar. You can drag it out."],
+      "noTask": ["{name} is installed", "It has no permission yet, so it does not repair by itself. You can give it later in the panel."],
+      "notRunning": ["{name} is installed", "It has not started yet. Choose “Open panel”, or sign in to Windows again."],
+      "remove": ["{name} has been removed", "The app, its settings and its logs are deleted."],
+      "kept": ["{name} has been removed", "The monitor driver and its certificate stay, so 5K60 remains available."],
+      "left": ["{name} has been removed", "Some things could not be deleted: {why}"]
+    },
+    "fail": {
+      "repair": ["The display is being repaired", "Wait until the repair has ended, then try again."],
+      "stop": ["The present version could not be stopped", "Windows did not get permission. Nothing was changed."],
+      "damaged": ["The download is incomplete", "Please download it again."],
+      "held": ["A file is in use", "{why} could not be replaced. {name} is stopped and only partly updated. Close the program that uses this file, or wait a moment, and try again."],
+      "other": ["It stopped halfway", "{why}"]
+    },
+    "btn": { "install": "Install", "update": "Update", "same": "Install again", "remove": "Remove", "cancel": "Cancel", "again": "Try again", "open": "Open panel", "close": "Close", "log": "Log", "keepDriver": "Keep the driver", "dropDriver": "Remove both" }
+  },
+  "zh-Hant": {
+    "name": "懸線",
+    "label": ["安裝 {name}", "移除 {name}"],
+    "word": { "install": "安裝", "update": "更新", "remove": "移除", "installing": "正在安裝", "updating": "正在更新", "removing": "正在移除", "installed": "裝好了", "updated": "更新好了", "removed": "已移除", "failed": "沒有裝上", "kept": "沒有移除" },
+    "steps": { "install": ["檢查", "停下舊版", "放好檔案", "Windows 許可", "開啟"], "remove": ["檢查", "停下來", "Windows 許可", "刪除檔案", "核對"] },
+    "ask": {
+      "install": ["安裝 {name}", "它管外接的 Studio Display：5K60、HDR 和亮度，出了問題會自己修復。修復時螢幕會黑幾次，插在外接螢幕上的行動硬碟也會斷線。"],
+      "update": ["更新到 {new}", "現在裝的是 {old}。你的設定會留著。"],
+      "same": ["重新安裝 {new}", "這個版本已經裝著。重新裝一次會換掉所有檔案，你的設定會留著。"],
+      "remove": ["移除 {name}？", "程式、設定和記錄都會刪掉，開機啟動和右鍵入口也一起去掉。"],
+      "driver": ["螢幕驅動程式也移除嗎？", "修復時裝過一個驅動程式和它的憑證，讓 5K60 一直可以選。移除以後，解析度可能變低。"]
+    },
+    "uac": ["輪到你：", "Windows 會問一次許可，程式名稱是「Windows PowerShell」，請按「是」。"],
+    "run": {
+      "check": ["檢查", "看檔案齊不齊，有沒有正在進行的修復。"],
+      "stop": ["停下正在用的版本", "圖示會消失一會兒，亮度鍵也會停幾秒。"],
+      "files": ["放好檔案", "幾秒鐘就好。"],
+      "permission": ["等 Windows 的許可", "自動修復要用到它。不按「是」也能裝，只是以後不會自己修復。"],
+      "open": ["開啟 {name}", "第一次要幾秒鐘。"],
+      "removeStop": ["停下 {name}", "圖示會消失。"],
+      "removePermission": ["等 Windows 的許可", "自動修復的工作要有許可才能刪掉。"],
+      "removeFiles": ["刪除檔案", "程式、設定和記錄。"],
+      "removeCheck": ["核對", "看有沒有留下什麼。"]
+    },
+    "done": {
+      "install": ["{name} 已經裝好", "圖示在工作列右下角的 ^ 裡，可以拖出來。"],
+      "noTask": ["{name} 已經裝好", "還沒有得到許可，所以不會自己修復。以後可以在面板裡給。"],
+      "notRunning": ["{name} 已經裝好", "它還沒有啟動。按「開啟面板」，或者重新登入 Windows。"],
+      "remove": ["{name} 已經移除", "程式、設定和記錄都刪掉了。"],
+      "kept": ["{name} 已經移除", "螢幕驅動程式和它的憑證留著，5K60 照樣可以選。"],
+      "left": ["{name} 已經移除", "有些東西沒能刪掉：{why}"]
+    },
+    "fail": {
+      "repair": ["正在修復螢幕", "等這次修復結束，再試一次。"],
+      "stop": ["舊版停不下來", "沒有得到 Windows 的許可，什麼都沒改。"],
+      "damaged": ["安裝檔不完整", "請重新下載一次。"],
+      "held": ["有檔案正被占用", "{why} 換不掉。{name} 已經停下，只更新了一部分。關掉占用它的程式，或者等一會兒，再試一次。"],
+      "other": ["中途停了", "{why}"]
+    },
+    "btn": { "install": "安裝", "update": "更新", "same": "重新安裝", "remove": "移除", "cancel": "取消", "again": "再試一次", "open": "開啟面板", "close": "關閉", "log": "安裝記錄", "keepDriver": "留著驅動程式", "dropDriver": "一起移除" }
+  },
+  "ja": {
+    "name": "Dropline",
+    "label": ["{name} のインストール", "{name} の削除"],
+    "word": { "install": "導入", "update": "更新", "remove": "削除", "installing": "導入中", "updating": "更新中", "removing": "削除中", "installed": "導入完了", "updated": "更新完了", "removed": "削除完了", "failed": "導入失敗", "kept": "削除失敗" },
+    "steps": { "install": ["確認", "旧版を停止", "ファイルをコピー", "Windows の許可", "起動"], "remove": ["確認", "停止", "Windows の許可", "ファイルを削除", "最終確認"] },
+    "ask": {
+      "install": ["{name} をインストール", "外部の Studio Display の 5K60、HDR、明るさを管理し、問題があれば自動で修復します。修復中は画面が何度か消え、外部モニターにつないだドライブも切断されます。"],
+      "update": ["{new} に更新", "現在のバージョンは {old} です。設定はそのまま残ります。"],
+      "same": ["{new} を再インストール", "このバージョンはすでに入っています。ファイルをすべて入れ替え、設定は残します。"],
+      "remove": ["{name} を削除しますか？", "アプリ、設定、ログを削除します。サインイン時の自動起動もなくなります。"],
+      "driver": ["モニター ドライバーも削除しますか？", "修復のときに、5K60 を選べるようにするドライバーとその証明書を入れました。削除すると解像度が下がることがあります。"]
+    },
+    "uac": ["要対応：", "Windows が一度許可を求めます。プログラム名は「Windows PowerShell」です。「はい」を選んでください。"],
+    "run": {
+      "check": ["確認しています", "ファイルがそろっているか、修復中でないかを確認します。"],
+      "stop": ["現在のバージョンを停止しています", "アイコンがしばらく消え、明るさキーも数秒止まります。"],
+      "files": ["ファイルをコピーしています", "数秒で終わります。"],
+      "permission": ["Windows の許可を待っています", "自動修復に必要です。許可しなくても使えますが、自動では修復しません。"],
+      "open": ["{name} を起動しています", "初回は数秒かかります。"],
+      "removeStop": ["{name} を停止しています", "アイコンが消えます。"],
+      "removePermission": ["Windows の許可を待っています", "自動修復のタスクは、許可がないと削除できません。"],
+      "removeFiles": ["ファイルを削除しています", "アプリ、設定、ログです。"],
+      "removeCheck": ["最終確認をしています", "何か残っていないか確認します。"]
+    },
+    "done": {
+      "install": ["{name} をインストールしました", "アイコンはタスク バー右端の ^ の中にあります。外へドラッグできます。"],
+      "noTask": ["{name} をインストールしました", "まだ許可がないため、自動では修復しません。あとでパネルから許可できます。"],
+      "notRunning": ["{name} をインストールしました", "まだ起動していません。「パネルを開く」を押すか、Windows にサインインし直してください。"],
+      "remove": ["{name} を削除しました", "アプリ、設定、ログを削除しました。"],
+      "kept": ["{name} を削除しました", "モニター ドライバーとその証明書は残してあるので、5K60 は引き続き選べます。"],
+      "left": ["{name} を削除しました", "削除できなかったものがあります：{why}"]
+    },
+    "fail": {
+      "repair": ["ディスプレイを修復中です", "修復が終わってから、もう一度お試しください。"],
+      "stop": ["現在のバージョンを停止できません", "Windows の許可が得られませんでした。何も変更していません。"],
+      "damaged": ["ダウンロードが不完全です", "もう一度ダウンロードしてください。"],
+      "held": ["使用中のファイルがあります", "{why} を置き換えられませんでした。{name} は停止していて、一部だけ更新されています。このファイルを使っているプログラムを閉じるか、少し待ってから、もう一度お試しください。"],
+      "other": ["途中で止まりました", "{why}"]
+    },
+    "btn": { "install": "インストール", "update": "更新", "same": "再インストール", "remove": "削除", "cancel": "キャンセル", "again": "もう一度", "open": "パネルを開く", "close": "閉じる", "log": "ログ", "keepDriver": "ドライバーは残す", "dropDriver": "両方削除" }
+  },
+  "ko": {
+    "name": "Dropline",
+    "label": ["{name} 설치", "{name} 제거"],
+    "word": { "install": "설치", "update": "업데이트", "remove": "제거", "installing": "설치 중", "updating": "업데이트 중", "removing": "제거 중", "installed": "설치 완료", "updated": "업데이트 완료", "removed": "제거 완료", "failed": "설치 실패", "kept": "제거 실패" },
+    "steps": { "install": ["확인", "이전 버전 중지", "파일 복사", "Windows 허용", "열기"], "remove": ["확인", "중지", "Windows 허용", "파일 지우기", "최종 확인"] },
+    "ask": {
+      "install": ["{name} 설치", "외부 Studio Display의 5K60, HDR, 밝기를 확인하고, 문제가 있으면 자동으로 복구합니다. 복구 중에는 화면이 몇 번 꺼지고 외부 모니터에 꽂은 드라이브도 끊어집니다."],
+      "update": ["{new} 버전으로 업데이트", "지금 버전은 {old}입니다. 설정은 그대로입니다."],
+      "same": ["{new} 다시 설치", "이 버전은 이미 설치되어 있습니다. 파일을 모두 바꾸고, 설정은 그대로입니다."],
+      "remove": ["{name}을 제거할까요?", "앱, 설정, 로그를 모두 지우고 Windows와 함께 시작하지도 않습니다."],
+      "driver": ["모니터 드라이버도 제거할까요?", "복구할 때 5K60을 고를 수 있게 하는 드라이버와 서명을 설치했습니다. 제거하면 해상도가 전과 다를 수 있습니다."]
+    },
+    "uac": ["지금 할 일: ", "Windows가 한 번 허용할지 묻습니다. 프로그램 이름은 “Windows PowerShell”입니다. “예”를 누르세요."],
+    "run": {
+      "check": ["확인하고 있습니다", "파일이 모두 있는지, 복구 중인지 봅니다."],
+      "stop": ["지금 버전을 중지하고 있습니다", "아이콘이 잠시 사라지고 밝기 키도 몇 초 멈춥니다."],
+      "files": ["파일을 복사하고 있습니다", "몇 초면 됩니다."],
+      "permission": ["Windows의 허용을 기다립니다", "자동 복구에 필요합니다. 허용하지 않아도 쓸 수 있지만, 자동으로 복구하지는 않습니다."],
+      "open": ["{name}을 열고 있습니다", "처음에는 몇 초 걸립니다."],
+      "removeStop": ["{name}을 중지하고 있습니다", "아이콘이 사라집니다."],
+      "removePermission": ["Windows의 허용을 기다립니다", "자동 복구 작업은 허용해야 지울 수 있습니다."],
+      "removeFiles": ["파일을 지우고 있습니다", "앱, 설정, 로그입니다."],
+      "removeCheck": ["최종 확인을 하고 있습니다", "지울 것이 더 있는지 확인합니다."]
+    },
+    "done": {
+      "install": ["{name}이 설치되었습니다", "아이콘은 작업 표시줄 오른쪽 끝의 ^ 안에 있습니다. 밖으로 끌어낼 수 있습니다."],
+      "noTask": ["{name}이 설치되었습니다", "아직 허용하지 않아 자동으로 복구하지 않습니다. 나중에 패널에서 허용할 수 있습니다."],
+      "notRunning": ["{name}이 설치되었습니다", "아직 시작되지 않았습니다. “패널 열기”를 누르거나 Windows에 다시 로그인하세요."],
+      "remove": ["{name}이 제거되었습니다", "앱, 설정, 로그를 모두 제거했습니다."],
+      "kept": ["{name}이 제거되었습니다", "모니터 드라이버와 서명은 그대로 두었으므로 5K60을 계속 고를 수 있습니다."],
+      "left": ["{name}이 제거되었습니다", "지우지 못한 것이 있습니다: {why}"]
+    },
+    "fail": {
+      "repair": ["디스플레이를 복구하고 있습니다", "복구가 끝나면 다시 하세요."],
+      "stop": ["지금 버전을 중지할 수 없습니다", "Windows에서 허용하지 않았습니다. 아무것도 바꾸지 않았습니다."],
+      "damaged": ["설치 파일에 빠진 것이 있습니다", "다시 받으세요."],
+      "held": ["사용 중인 파일이 있습니다", "{why} 파일을 바꿀 수 없었습니다. {name}은 중지되었고 일부만 업데이트되었습니다. 이 파일을 사용하는 프로그램을 닫거나 잠시 기다린 뒤 다시 시도하세요."],
+      "other": ["중간에 멈추었습니다", "{why}"]
+    },
+    "btn": { "install": "설치", "update": "업데이트", "same": "다시 설치", "remove": "제거", "cancel": "취소", "again": "다시 하기", "open": "패널 열기", "close": "닫기", "log": "설치 로그", "keepDriver": "드라이버는 두기", "dropDriver": "함께 제거" }
+  },
+  "de": {
+    "name": "Dropline",
+    "label": ["{name} installieren", "{name} entfernen"],
+    "word": { "install": "Installieren", "update": "Aktualisieren", "remove": "Entfernen", "installing": "Installation", "updating": "Update läuft", "removing": "Wird entfernt", "installed": "Installiert", "updated": "Aktuell", "removed": "Entfernt", "failed": "Fehlgeschlagen", "kept": "Nicht entfernt" },
+    "steps": { "install": ["Prüfen", "Alte Version beenden", "Dateien kopieren", "Erlaubnis", "Öffnen"], "remove": ["Prüfen", "Beenden", "Erlaubnis", "Dateien löschen", "Abschließend prüfen"] },
+    "ask": {
+      "install": ["{name} installieren", "Die App kümmert sich um ein externes Studio Display: 5K60, HDR und Helligkeit. Fehlt etwas, repariert sie es selbst. Eine Reparatur macht das Bild mehrmals schwarz und trennt Laufwerke am Monitor."],
+      "update": ["Auf {new} aktualisieren", "Installiert ist Version {old}. Ihre Einstellungen bleiben erhalten."],
+      "same": ["{new} erneut installieren", "Diese Version ist schon installiert. Alle Dateien werden ersetzt, Ihre Einstellungen bleiben erhalten."],
+      "remove": ["{name} entfernen?", "Die App, ihre Einstellungen und ihre Protokolle werden gelöscht. Sie startet nicht mehr mit Windows."],
+      "driver": ["Auch den Monitortreiber entfernen?", "Eine Reparatur hat einen Treiber mit Zertifikat installiert, mit dem 5K60 wählbar bleibt. Ohne ihn kann die Auflösung sinken."]
+    },
+    "uac": ["Sie sind dran: ", "Windows fragt einmal um Erlaubnis. Das Programm heißt „Windows PowerShell“. Wählen Sie „Ja“."],
+    "run": {
+      "check": ["Wird geprüft", "Sind alle Dateien da, und läuft keine Reparatur?"],
+      "stop": ["Die laufende Version wird beendet", "Das Symbol verschwindet kurz, und die Helligkeitstasten pausieren einige Sekunden."],
+      "files": ["Dateien werden kopiert", "Das dauert einige Sekunden."],
+      "permission": ["Windows fragt um Erlaubnis", "Die automatische Reparatur braucht sie. Ohne Erlaubnis läuft die App, repariert aber nicht von selbst."],
+      "open": ["{name} wird geöffnet", "Beim ersten Mal dauert das einige Sekunden."],
+      "removeStop": ["{name} wird beendet", "Das Symbol verschwindet."],
+      "removePermission": ["Windows fragt um Erlaubnis", "Die Aufgabe für die automatische Reparatur lässt sich nur mit Erlaubnis löschen."],
+      "removeFiles": ["Dateien werden gelöscht", "Die App, ihre Einstellungen und ihre Protokolle."],
+      "removeCheck": ["Wird abschließend geprüft", "Ist etwas übrig geblieben?"]
+    },
+    "done": {
+      "install": ["{name} ist installiert", "Das Symbol steckt hinter dem ^ rechts in der Taskleiste. Sie können es herausziehen."],
+      "noTask": ["{name} ist installiert", "Die Erlaubnis fehlt noch, darum repariert die App nicht von selbst. Sie können sie später in der Übersicht erteilen."],
+      "notRunning": ["{name} ist installiert", "Die App läuft noch nicht. Wählen Sie „Übersicht öffnen“ oder melden Sie sich neu bei Windows an."],
+      "remove": ["{name} ist entfernt", "Die App, ihre Einstellungen und ihre Protokolle sind gelöscht."],
+      "kept": ["{name} ist entfernt", "Der Monitortreiber und sein Zertifikat bleiben, 5K60 ist also weiter wählbar."],
+      "left": ["{name} ist entfernt", "Einiges ließ sich nicht löschen: {why}"]
+    },
+    "fail": {
+      "repair": ["Der Monitor wird gerade repariert", "Warten Sie, bis die Reparatur zu Ende ist, und versuchen Sie es dann erneut."],
+      "stop": ["Die laufende Version ließ sich nicht beenden", "Windows bekam keine Erlaubnis. Es wurde nichts geändert."],
+      "damaged": ["Der Download ist unvollständig", "Bitte laden Sie die Datei noch einmal herunter."],
+      "held": ["Eine Datei wird noch verwendet", "{why} ließ sich nicht ersetzen. {name} ist beendet und nur teilweise aktualisiert. Schließen Sie das Programm, das die Datei verwendet, oder warten Sie kurz, und versuchen Sie es erneut."],
+      "other": ["Unterwegs stehen geblieben", "{why}"]
+    },
+    "btn": { "install": "Installieren", "update": "Aktualisieren", "same": "Erneut installieren", "remove": "Entfernen", "cancel": "Abbrechen", "again": "Erneut versuchen", "open": "Übersicht öffnen", "close": "Schließen", "log": "Protokoll", "keepDriver": "Treiber behalten", "dropDriver": "Beides entfernen" }
+  },
+  "es": {
+    "name": "Dropline",
+    "label": ["Instalar {name}", "Quitar {name}"],
+    "word": { "install": "Instalar", "update": "Actualizar", "remove": "Quitar", "installing": "Instalando", "updating": "Actualizando", "removing": "Quitando", "installed": "Instalado", "updated": "Actualizado", "removed": "Quitado", "failed": "Sin instalar", "kept": "Sin quitar" },
+    "steps": { "install": ["Comprobar", "Parar la versión anterior", "Copiar los archivos", "Permiso", "Abrir"], "remove": ["Comprobar", "Parar", "Permiso", "Borrar los archivos", "Comprobación final"] },
+    "ask": {
+      "install": ["Instalar {name}", "Cuida de un Studio Display externo: 5K60, HDR y brillo. Si falta algo, lo repara solo. Una reparación deja la pantalla externa en negro varias veces y desconecta las unidades conectadas a ella."],
+      "update": ["Actualizar a {new}", "Está instalada la versión {old}. Tus ajustes se conservan."],
+      "same": ["Volver a instalar {new}", "Esta versión ya está instalada. Se cambian todos los archivos y tus ajustes se conservan."],
+      "remove": ["¿Quitar {name}?", "Se borran la app, sus ajustes y sus registros, y ya no se inicia con Windows."],
+      "driver": ["¿Quitar también el controlador del monitor?", "Una reparación instaló un controlador con un certificado que mantiene disponible 5K60. Sin él, la resolución puede bajar."]
+    },
+    "uac": ["Te toca: ", "Windows pide permiso una vez. El programa se llama «Windows PowerShell». Elige «Sí»."],
+    "run": {
+      "check": ["Comprobando", "Que estén todos los archivos y no haya una reparación en marcha."],
+      "stop": ["Parando la versión actual", "Su icono desaparece un momento y las teclas de brillo se paran unos segundos."],
+      "files": ["Copiando los archivos", "Tarda unos segundos."],
+      "permission": ["Esperando a Windows", "La reparación automática necesita este permiso. Sin él, la app funciona, pero no repara sola."],
+      "open": ["Abriendo {name}", "La primera vez tarda unos segundos."],
+      "removeStop": ["Parando {name}", "Su icono desaparece."],
+      "removePermission": ["Esperando a Windows", "La tarea de reparación automática solo se puede borrar con permiso."],
+      "removeFiles": ["Borrando los archivos", "La app, sus ajustes y sus registros."],
+      "removeCheck": ["Comprobación final", "Que no quede nada."]
+    },
+    "done": {
+      "install": ["{name} está instalado", "Su icono está en el ^, a la derecha de la barra de tareas. Puedes arrastrarlo fuera."],
+      "noTask": ["{name} está instalado", "Aún no tiene permiso, así que no repara solo. Puedes dárselo más tarde en el panel."],
+      "notRunning": ["{name} está instalado", "Todavía no se ha iniciado. Elige «Abrir el panel» o vuelve a iniciar sesión en Windows."],
+      "remove": ["{name} se ha quitado", "Se han borrado la app, sus ajustes y sus registros."],
+      "kept": ["{name} se ha quitado", "El controlador del monitor y su certificado se quedan, así que 5K60 sigue disponible."],
+      "left": ["{name} se ha quitado", "Algunas cosas no se han podido borrar: {why}"]
+    },
+    "fail": {
+      "repair": ["Se está reparando la pantalla", "Espera a que termine la reparación y vuelve a intentarlo."],
+      "stop": ["No se pudo parar la versión actual", "Windows no obtuvo permiso. No se ha cambiado nada."],
+      "damaged": ["La descarga está incompleta", "Descárgala otra vez."],
+      "held": ["Un archivo está en uso", "No se pudo reemplazar {why}. {name} está parado y solo se ha actualizado en parte. Cierra el programa que usa ese archivo, o espera un momento, y vuelve a intentarlo."],
+      "other": ["Se paró a medias", "{why}"]
+    },
+    "btn": { "install": "Instalar", "update": "Actualizar", "same": "Volver a instalar", "remove": "Quitar", "cancel": "Cancelar", "again": "Reintentar", "open": "Abrir el panel", "close": "Cerrar", "log": "Registro", "keepDriver": "Dejar el controlador", "dropDriver": "Quitar los dos" }
+  },
+  "fr": {
+    "name": "Dropline",
+    "label": ["Installer {name}", "Supprimer {name}"],
+    "word": { "install": "Installer", "update": "Mettre à jour", "remove": "Supprimer", "installing": "Installation", "updating": "Mise à jour", "removing": "Suppression", "installed": "Installé", "updated": "À jour", "removed": "Supprimé", "failed": "Non installé", "kept": "Non supprimé" },
+    "steps": { "install": ["Vérifier", "Arrêter l’ancienne version", "Copier les fichiers", "Autorisation", "Ouvrir"], "remove": ["Vérifier", "Arrêter", "Autorisation", "Supprimer les fichiers", "Dernière vérification"] },
+    "ask": {
+      "install": ["Installer {name}", "L’app s’occupe d’un Studio Display externe : 5K60, HDR et luminosité. S’il manque quelque chose, elle le répare d’elle-même. Une réparation rend l’écran externe noir plusieurs fois et déconnecte les disques qui y sont branchés."],
+      "update": ["Passer à la version {new}", "La version {old} est installée. Vos réglages sont conservés."],
+      "same": ["Réinstaller {new}", "Cette version est déjà installée. Tous les fichiers sont remplacés, vos réglages sont conservés."],
+      "remove": ["Supprimer {name} ?", "L’app, ses réglages et ses journaux sont supprimés, et elle ne démarre plus avec Windows."],
+      "driver": ["Supprimer aussi le pilote du moniteur ?", "Une réparation a installé un pilote, avec un certificat, qui garde le 5K60 disponible. Sans lui, la résolution peut baisser."]
+    },
+    "uac": ["À vous : ", "Windows demande une autorisation. Le programme s’appelle « Windows PowerShell ». Choisissez « Oui »."],
+    "run": {
+      "check": ["Vérification", "Tous les fichiers sont-ils là, et aucune réparation n’est-elle en cours ?"],
+      "stop": ["Arrêt de la version actuelle", "Son icône disparaît un instant, et les touches de luminosité s’arrêtent quelques secondes."],
+      "files": ["Copie des fichiers", "Cela prend quelques secondes."],
+      "permission": ["Windows demande une autorisation", "La réparation automatique en a besoin. Sans elle, l’app fonctionne, mais ne répare pas d’elle-même."],
+      "open": ["Ouverture de {name}", "La première fois, cela prend quelques secondes."],
+      "removeStop": ["Arrêt de {name}", "Son icône disparaît."],
+      "removePermission": ["Windows demande une autorisation", "La tâche de réparation automatique ne peut être supprimée qu’avec une autorisation."],
+      "removeFiles": ["Suppression des fichiers", "L’app, ses réglages et ses journaux."],
+      "removeCheck": ["Dernière vérification", "Reste-t-il quelque chose ?"]
+    },
+    "done": {
+      "install": ["{name} est installé", "L’icône se trouve derrière le ^, à droite de la barre des tâches. Vous pouvez la faire glisser sur la barre."],
+      "noTask": ["{name} est installé", "L’autorisation manque encore, l’app ne répare donc pas d’elle-même. Vous pourrez la donner plus tard dans le panneau."],
+      "notRunning": ["{name} est installé", "L’app n’a pas encore démarré. Choisissez « Ouvrir le panneau » ou reconnectez-vous à Windows."],
+      "remove": ["{name} est supprimé", "L’app, ses réglages et ses journaux sont supprimés."],
+      "kept": ["{name} est supprimé", "Le pilote du moniteur et son certificat restent, le 5K60 reste donc disponible."],
+      "left": ["{name} est supprimé", "Certains éléments n’ont pas pu être supprimés : {why}"]
+    },
+    "fail": {
+      "repair": ["L’écran est en cours de réparation", "Attendez la fin de la réparation, puis réessayez."],
+      "stop": ["La version actuelle n’a pas pu être arrêtée", "Windows n’a pas reçu d’autorisation. Rien n’a été changé."],
+      "damaged": ["Le téléchargement est incomplet", "Téléchargez le fichier une nouvelle fois."],
+      "held": ["Un fichier est en cours d’utilisation", "{why} n’a pas pu être remplacé. {name} est arrêté et mis à jour en partie seulement. Fermez le programme qui utilise ce fichier, ou attendez un instant, puis réessayez."],
+      "other": ["Arrêt en cours de route", "{why}"]
+    },
+    "btn": { "install": "Installer", "update": "Mettre à jour", "same": "Réinstaller", "remove": "Supprimer", "cancel": "Annuler", "again": "Réessayer", "open": "Ouvrir le panneau", "close": "Fermer", "log": "Journal", "keepDriver": "Garder le pilote", "dropDriver": "Supprimer les deux" }
+  }
+}

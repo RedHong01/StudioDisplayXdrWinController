@@ -7,22 +7,24 @@ the public app name is `Studio Display XDR Win Controller`.
 
 This project packages the setup work in this folder into a reusable toolset:
 
-- a tray app for brightness sync and hot-plug display repair
-- external-only topology enforcement whenever Studio Display XDR is connected
+- a tray app for external-display brightness and hot-plug display repair
+- a panel that shows computer, cable, picture, HDR and brightness keys as one
+  line, and where it is broken
+- the XDR as the only lit display whenever it is connected, if you want that
 - a brightness-key bridge for external keyboards
 - direct HID helpers for Studio Display brightness
 - Studio Display XDR native-mode guards for 5120x2880@120 troubleshooting
 - generic game-resolution troubleshooting guidance for stale fullscreen mode
   lists
 - integrated topology/5K ladder/HDR/brightness repair orchestration with a
-  progress window for expected display flashes
+  window that shows every step and can end the repair
 - packaging scripts so the tool can be shipped as a GitHub release ZIP
 
 ## Features
 
 - `Studio Display XDR Win Controller`
-  A tray app that mirrors internal-display brightness to Studio Display and
-  repairs the external-display topology after boot or Thunderbolt reconnect.
+  A tray app that gives Studio Display its own brightness control and repairs the
+  external-display topology after boot or Thunderbolt reconnect.
 - `BrightnessKeyBridge`
   Internal controller worker that listens for HID brightness keys and maps them
   to Studio Display brightness.
@@ -39,32 +41,71 @@ This project packages the setup work in this folder into a reusable toolset:
 - For Studio Display XDR 5K 120Hz, the Windows host, cable, GPU routing, and
   drivers must expose `5120x2880@120` as an available display mode
 - PowerShell 5.1 or later
-- Local administrator rights are not usually required for the app itself, but
-  some Windows diagnostics or device troubleshooting may still need them
+- An account with administrator rights for the automatic repair and for some
+  diagnostics; the controller itself runs without them
 
 ## Quick Start
 
-If you downloaded a release ZIP from GitHub:
+Download `Dropline-Setup-<version>.exe` from the
+[latest release](https://github.com/RedHong01/StudioDisplayXdrWinController/releases/latest)
+and open it. Dropline is the short name of this controller. A window shows the
+five steps of the installation. Windows asks for permission once, for the
+automatic repair; the program is then called `Windows PowerShell`. Without the
+permission everything else is installed, and the panel offers to give it later.
 
-1. Extract it to a normal folder such as
-   `C:\Tools\StudioDisplayXdrWinController`.
-2. Open PowerShell in that folder.
-3. Run:
+The file is not signed, so Windows may say that it protected your PC. Choose
+`More info`, then `Run anyway`. If the message comes from Smart App Control
+instead, there is no such button: Windows makes no exception for a single
+program, so this file cannot be opened while Smart App Control is on.
+`Dropline-Setup-<version>.exe.sha256` holds its
+checksum; `Get-FileHash` in PowerShell shows the one of your download.
+
+An update works the same way and keeps your settings. The installer first checks
+that all files are complete and that no repair is running. Then it stops the old
+version and replaces it. If the old version runs with administrator rights,
+Windows asks for approval to stop it. Auto-start entries of other programs stay
+as they are.
+
+Everything is installed for you alone, in `%LOCALAPPDATA%\StudioDisplayTools`,
+with one auto-start entry. The brightness mirror and brightness-key bridge run
+only as workers owned by the controller. The task of the automatic repair exists
+once per PC: only the account that gave the permission last has automatic repair,
+and that account must be an administrator itself.
+
+Click the icon at the right end of the taskbar to open the panel, or choose
+`Studio Display` in the Start menu, which also starts the controller if it does
+not run. A right click on the desktop offers the same; Windows 11 shows it under
+`Show more options`, or at once if you hold Shift. From a folder,
+`Start-StudioDisplayManager.bat` does the same, and
+`Stop-StudioDisplayManager.bat` stops it.
+
+It speaks the language of Windows: German, English, Spanish, French, Korean,
+Japanese, or simplified or traditional Chinese. To choose another one, click the
+icon with the right mouse button and open `More`.
+
+### Removing It
+
+In Settings, open `Apps` > `Installed apps`, find Dropline, and choose
+`Uninstall`. That stops the controller and deletes its files, its settings, the
+reports of its repairs, its task, and its entries in Windows. If a repair has
+installed the monitor driver, you are asked whether that should go, too, together
+with its certificate; without it, Windows may no longer offer 5K60. An `EDID_OVERRIDE` that you have written
+yourself with `Apply-StudioDisplayEdidOverride.ps1` stays; `-Rollback` removes it.
+
+### Installing From The Scripts
+
+The release ZIP and this repository hold the same files as scripts. Extract them
+to a normal folder, open PowerShell there, and run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\Install-StudioDisplayTools.ps1
 ```
 
-That installs `Studio Display XDR Win Controller` with one controller
-auto-start entry. The brightness mirror and brightness-key bridge run only as
-workers owned by that controller.
-
-If you want to install the controller without auto-start:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\Install-StudioDisplayTools.ps1 `
-  -SkipAutoStart
-```
+With `-SkipAutoStart` the controller does not start at sign-in. An auto-start
+entry of an earlier installation then stays as it is; you can switch it off in
+Task Manager under Startup apps. To remove what the scripts have installed, run
+`Uninstall-StudioDisplayTools.ps1` in the same way. With `-RemoveDriver` the
+monitor driver and its certificate go, too; without it, they stay.
 
 ## Repository Layout
 
@@ -72,17 +113,57 @@ powershell -ExecutionPolicy Bypass -File .\Install-StudioDisplayTools.ps1 `
   One-shot installer for the full toolset.
 - `Install-StudioDisplayManager.ps1`
   Installs the tray controller and external-display repair worker.
+- `Uninstall-StudioDisplayTools.ps1`
+  Stops the controller and removes everything that belongs to it.
+- `StudioDisplaySetup.ps1`, `StudioDisplaySetup.strings.json`,
+  `StudioDisplaySetup.cs`
+  The window of the setup program with its words, and the small program that
+  carries all files, unpacks them, and opens that window. The same program
+  without the files is `Uninstall.exe`.
 - `StudioDisplayManager.ps1`
-  Main tray host.
+  The tray. It hands facts to the panel and clicks to the automatic part.
+- `StudioDisplayAutomation.ps1`
+  The automatic part of the tray. It watches the connection, keeps the displays
+  lit that you want, switches HDR on, starts a repair where one can help, and does
+  what you ask for in the panel.
+- `StudioDisplayPanelState.ps1`, `StudioDisplayPanel.strings*.json`
+  What the panel, the menu, the repair window, the icon, and the notices say, in
+  eight languages. The script only works things out: it reads nothing but the
+  words and changes nothing.
+- `StudioDisplayTheme`, `StudioDisplayPanel`, `StudioDisplayRepairWindow`
+  How that looks. Each is a `.ps1` with a `.xaml`.
+- `fonts`
+  Their typefaces: EB Garamond and Courier Prime for Latin letters, Noto Serif KR
+  for Korean, with only the characters that the texts use. Without them the
+  windows use typefaces that are part of Windows.
+- `StudioDisplayShell.ps1`, `StudioDisplay.ico`
+  Where the tray meets Windows: scaling, icon, notices, Start menu, the menu of
+  the desktop, and the watch over a tray that is stuck.
+- `StudioDisplayPanelData.ps1`, `StudioDisplayBackground.ps1`
+  The brightness of both displays for the panel, and the lanes in which slow work
+  runs, so that the panel never stands still.
+- `StudioDisplaySettings.ps1`
+  What you have chosen.
+- `StudioDisplayProcess.ps1`
+  Starting, finding and stopping the controller's processes. The tray, the
+  installer, the start and stop scripts, and the repair share it.
+- `StudioDisplayState.ps1`, `StudioDisplayRepairStatus.ps1`
+  The state files and logs that the tray and the repair share, and the texts
+  that tell what is going on.
 - `SystemBrightnessMirror.ps1`
-  Internal controller worker for brightness synchronization.
+  Internal controller worker that lets the laptop's brightness keys set Studio
+  Display while it is the only lit display.
 - `BrightnessKeyBridge.ps1`
   Internal controller worker for external keyboard brightness keys.
 - `Repair-StudioDisplayExternalMode.ps1`
   External display topology and mode repair helper.
 - `Refresh-StudioDisplayXdrLink.ps1`
-  Manual Studio Display XDR link refresh helper for topology refresh, graphics
-  hotkey refresh, elevated PnP rescan, and native 5K 120Hz repair.
+  Makes Windows detect the XDR again: device scan, and optionally a restart of
+  the generic monitor device and of the XDR's USB4 router.
+- `StudioDisplayXdrNativeRecovery.ps1`, `StudioDisplayXdrLinkCycle.ps1`,
+  `StudioDisplayXdrFallbackMonitor.ps1`
+  The part of the repair that rebuilds the display link until Windows reports
+  HDR again.
 - `Apply-StudioDisplayEdidOverride.ps1`
   Dry-run-first EDID override helper for the `DISPLAY\MS_0001` fallback path.
   It can make Windows enumerate the older Studio Display 5K60 EDID and can add
@@ -102,44 +183,51 @@ powershell -ExecutionPolicy Bypass -File .\Install-StudioDisplayTools.ps1 `
   refuses HDR on the current target path. WCG fallback is explicit so existing
   HDR is not silently downgraded.
 - `HdrScreenshotGuard.ps1`
-  Controller worker that watches screenshot hotkeys while HDR is active and
-  applies the safe SDR white-level guardrails used by the tray.
+  Controller worker that keeps screenshots from being overexposed while HDR is
+  active. For `Win+Shift+S` it lowers the SDR white level to 240 nits until the
+  capture is over; a picture from `Alt+PrintScreen` is corrected on the
+  clipboard.
 - `Repair-StudioDisplayIntegrated.ps1`
-  Orchestrates the current safe repair order: 5K mode-table validation, USB4
-  retrain when needed, Apple USB/HID repair with enough settle time to capture
-  upstream `pnputil 3010` results, HDR attempt, and brightness HID validation.
-- `Invoke-StudioDisplayAutoRepair.ps1 -ValidateOnly`
-  Non-disruptive final-state validator used by automation. It returns success
-  only when 5K60 is current/enumerated, HDR is supported and active, and
-  Studio Display HID brightness is readable. When that final gate passes, it
-  also records `StudioDisplayKnownGoodState.json` in the installed controller
-  folder so later hot-plug debugging has a single known-good baseline. When an
-  Apple USB repair stage times out, the launcher waits for the repair log to
-  become quiet before saving failure state so late `pnputil 3010` evidence is
-  not lost.
-- `Test-StudioDisplayHotplugAutomation.ps1`
-  Read-only audit for the hot-plug automation chain. It checks that the tray,
-  brightness workers, elevated scheduled task, Boot Camp-style success recipe,
-  5K60/HDR/brightness gates, and known-good state are aligned. Add
-  `-RunScheduledTask` to run the scheduled task once; the launcher preflights
-  `code=0` first, so a healthy system exits without disruptive USB4/HDR repair.
-- `Test-StudioDisplayOfflineMaintenanceGuards.ps1`
-  Offline maintenance guard audit. It verifies source/installed script hashes,
-  parser health, persisted HDR-gate behavior, brightness workers, and latest
-  observer stability so the controller can be maintained without destructive
-  monitor-identity churn. The guard also verifies that true Studio Display
-  disconnect/reconnect/resume events are persisted as a physical re-enumeration
-  marker so stale Apple USB reboot-required gates do not block the next offline
-  repair pass.
-- `Watch-StudioDisplayHotplugAutomation.ps1`
-  Passive hot-plug observer. It records the current repair stage, task state,
-  5K mode table, HDR gate, Apple `VID_05AC&PID_1116` `MI_08`/`MI_09` state,
-  brightness worker state, and possible user-input overlap without modifying
-  display state. The tray starts it for reconnect/startup/resume/topology
-  events so failed automatic runs leave a structured summary.
+  The repair. It restores the layout, 5K60, HDR, and brightness in this order
+  and changes only what does not work.
+- `Watch-StudioDisplayRepair.ps1`
+  Ends a repair that no longer reacts, and writes back what it has changed.
+- `Find-StudioDisplayXdr.ps1`
+  Has Windows look for the display again and changes nothing else.
 - `Show-StudioDisplayRepairProgress.ps1`
-  Displays progress while the integrated repair performs topology, USB4, HDR,
-  and brightness stages.
+  A plain window for a repair that is started from the command line.
+- `Invoke-StudioDisplayAutoRepair.ps1`
+  Runs that repair for the elevated scheduled task and records the result. With
+  `-ValidateOnly` it only checks the display. It returns `0` only when 5K60 is
+  current and listed, HDR is active, and the brightness can be read.
+- `Test-StudioDisplayHotplugAutomation.ps1`
+  Checks on this PC whether the controller can do its work: tray, workers,
+  repair task, script files, and the display itself. It changes nothing and
+  writes a report to the `reports` folder. Add `-RunScheduledTask` to run the
+  repair task as well; on a healthy display that ends without touching anything.
+- `Test-StudioDisplayRepairFlow.ps1`, `Test-StudioDisplayAutomation.ps1`,
+  `Test-StudioDisplayTray.ps1`, `Test-StudioDisplayBrightness.ps1`,
+  `Test-StudioDisplayScreenshotGuard.ps1`, `Test-StudioDisplayDiagnostics.ps1`,
+  `Test-StudioDisplayRepairGuard.ps1`, `Test-StudioDisplayPanelState.ps1`,
+  `Test-StudioDisplayPanelData.ps1`, `Test-StudioDisplayPanelView.ps1`,
+  `Test-StudioDisplayShell.ps1`, `Test-StudioDisplayQuiet.ps1`
+  Check the repair, the automatic part, the tray, the brightness rules, the
+  screenshot guard, the observer and key trace, the process beside a repair, and
+  the panel on a simulated PC. They need no display, show nothing on your desktop,
+  and change nothing. `StudioDisplayTestPc.ps1` and
+  `StudioDisplayTestRepair.ps1` are the simulated PC of the first two.
+- `Test-StudioDisplayLifecycle.ps1`
+  Checks installing, updating, starting and stopping in a temporary folder. It
+  does not touch the installed controller.
+- `Test-StudioDisplaySetup.ps1`
+  Builds the setup program, starts it on an invisible desktop, and clicks through
+  installing, updating and removing with a profile in a temporary folder.
+- `Watch-StudioDisplayHotplugAutomation.ps1`
+  Passive observer. The tray starts it when it checks the display after a start,
+  a reconnect, a wake-up, or a new layout. It records what a repair does, the
+  tray's decisions, and every change of the display, its USB interfaces, and the
+  brightness workers, and changes nothing itself. It ends when nothing has
+  happened for two minutes, after 20 minutes at the latest.
 - `StudioDisplayHid.ps1`
   Direct HID helper for Studio Display brightness.
 - `Check-StudioDisplayGaming.ps1`
@@ -156,33 +244,50 @@ powershell -ExecutionPolicy Bypass -File .\Install-StudioDisplayTools.ps1 `
   The repair-order contract that keeps HDR, USB4 re-enumeration, brightness,
   and display-mode fixes from fighting each other.
 - `Build-Release.ps1`
-  Creates a clean release ZIP under `dist\`.
+  Builds the setup program and a clean ZIP with the scripts under `dist\`.
+- `Build-Setup.ps1`
+  Builds only the setup program, with the C# compiler that Windows brings along.
 
 ## Installation Notes
 
-### Brightness Sync
+### Separate Brightness For Each Display
 
-Windows exposes standard brightness control primarily for internal laptop
-panels, not external monitors. This project works around that by:
+The built-in panel and Studio Display each keep their own brightness. The
+controller never copies one to the other, and it leaves Studio Display's level
+alone when it starts and when Studio Display reconnects.
 
-- reading the internal brightness value from WMI
-- watching `WmiMonitorBrightnessEvent`
-- forwarding brightness changes to Studio Display through the HID helper
+- **Built-in panel lit**, alone or next to Studio Display: the brightness keys
+  set the built-in panel, as Windows does on its own. Set Studio Display with the
+  slider in the panel.
+- **Only Studio Display lit**, for example with the lid closed: each key press
+  moves Studio Display by `5%`, and a hint on Studio Display shows the level. The
+  one of Windows shows the built-in panel's. In the row `Brightness keys` of the
+  panel you can choose `1%`, `2%`, `5%` or `10%` for a press.
 
-The mirror is not installed as a separate app anymore. The tray controller
-starts and stops it as an internal worker so display repair can pause brightness
-writes before topology, USB4, EDID, or HDR changes and restore them afterward.
-When Windows reports the internal panel brightness as `0%` during startup in an
-external-only or lid-closed session, the mirror treats that as an internal-panel
-off sentinel instead of a real external-backlight target. It preserves the
-current Studio Display HID brightness, or falls back to a visible `70%`, so HDR
-or hot-plug recovery cannot accidentally dim the external display to black.
+Windows reports the laptop's own brightness keys only as a change of the
+built-in panel's level (`WmiMonitorBrightnessEvent`). While only Studio Display
+is lit, `SystemBrightnessMirror` takes the direction of that change, puts the
+panel's level back, and steps Studio Display. Changes that are not key presses,
+such as a slider or a power plan switch, never reach Studio Display.
+
+A dark panel at `0%` or `100%` would leave a key nothing to change, so the
+worker rests it 15 points away from that end. The panel returns to its own
+level when it is lit again, when Studio Display disconnects, or when brightness
+control stops.
+
+The tray controller starts and stops the worker, so display repair can pause
+brightness writes before topology, USB4, EDID, or HDR changes and resume them
+afterward. `Test-StudioDisplayBrightness.ps1` checks these rules on a simulated
+PC without changing any real brightness.
 
 ### External Keyboard Brightness Keys
 
-The bridge listens for HID brightness usages `0x006F` and `0x0070` and applies
-fixed `10%` Studio Display steps. This works best with keyboards that expose
-standard HID brightness events directly to Windows.
+The bridge listens for HID brightness usages `0x006F` and `0x0070` and moves
+Studio Display by the same step per press while it is the only lit display. While the
+built-in panel is lit, Windows applies these keys to the panel and the bridge
+leaves them alone. Windows ignores `F14` and `F15`, so those always set Studio
+Display. This works best with keyboards that expose standard HID brightness
+events directly to Windows.
 
 The brightness-key bridge is also an internal worker. It no longer creates its
 own Startup shortcut, which avoids duplicate Apple HID writes after reconnect.
@@ -190,15 +295,14 @@ own Startup shortcut, which avoids duplicate Apple HID writes after reconnect.
 Some mouse or keyboard utilities do not expose brightness buttons as normal
 Raw Input, F14/F15, or Consumer Control brightness usages. They can instead ask
 Windows to change the internal panel brightness directly. The controller treats
-that WMI internal-brightness change as the official input path for those
-devices and mirrors the resulting percentage to Studio Display through Apple
-HID.
+such a change like the laptop's own brightness keys.
 
-Use the tray entry `亮度输入：监听鼠标按键` when adding a new device. If the
-trace sees no raw brightness key but `SystemBrightnessMirror.log` shows
-`Internal brightness event` followed by `Studio Display brightness synced`, that
-device is using the driver-internal WMI path and does not need a separate raw
-input mapping.
+Run `Trace-StudioDisplayBrightnessInput.ps1` when adding a new device. It
+records the codes of `F1`, `F2`, `F14`, `F15`, media keys, special keys that
+Windows has no name for, and the side buttons of a mouse, but no normal typing.
+If the trace sees no raw brightness key but `SystemBrightnessMirror.log` shows a
+line that ends in `by a brightness key`, that device is using the
+driver-internal WMI path and does not need a separate raw input mapping.
 
 ### HDR And Brightness
 
@@ -212,155 +316,97 @@ The controller therefore treats brightness as two related but separate states:
 - Windows SDR content brightness is the HDR desktop paper-white value reported
   by `DISPLAYCONFIG_SDR_WHITE_LEVEL`.
 
-The tray menu entry `HDR 亮度：查看当前语境` reports both values so you can tell
-whether a brightness key changed the display backlight, the Windows HDR
-paper-white level, or neither. Apple reference modes can also intentionally
-limit brightness controls.
+The brightness keys and the slider in the panel set the SDR content brightness
+while HDR is on, and the hardware brightness otherwise. These are two levels. The
+panel names the one that the slider sets now. Apple reference modes can also
+intentionally limit brightness controls.
 
 ### Thunderbolt Hot-Plug Repair
 
-On some systems, boot or hot-plug can leave Studio Display in the wrong
-projection topology or with the wrong effective resolution.
+On some systems, boot, hot-plug, or waking up can leave Studio Display XDR next
+to a lit built-in panel, in a low resolution, or without HDR. The controller
+notices this and brings back:
 
-Laptop lid state matters. If the Thunderbolt cable is attached while the laptop
-lid is already closed, Windows may enumerate the Studio Display as a separate
-second display. If the cable is attached while the internal panel is lit and
-the lid is closed afterward, Windows may collapse the internal and external
-paths into a combined `1/2` display topology. The controller treats those as
-different transient topologies and validates the target through Apple
-USB4/HID/EDID evidence rather than trusting display ordinals such as
-`DISPLAY1`, `DISPLAY2`, or `DISPLAY5`.
+- the XDR as the only lit display, if you have chosen that
+- `5120x2880` with `60 Hz` in the mode table, so that games find it too
+- HDR
+- a readable brightness
 
-The default policy is: when Studio Display XDR is connected, force Windows into
-external-only topology before any 5K mode-table or HDR repair. This keeps HDR
-and fullscreen game mode enumeration tied to the Studio Display path instead
-of whichever display happened to be primary during lid-close or sleep-time
-hot-plug.
+If both displays are lit, the panel asks once whether only the XDR should stay lit
+or both. With only the XDR, HDR and the resolutions that games find are tied to
+it, instead of to whichever display happened to be primary while the lid was
+closed or the PC slept. A built-in panel that you light later stays lit until the
+XDR is connected again.
 
-This repo detects Studio Display, Studio Display XDR, and Pro Display XDR before
-mode repair. For Studio Display XDR, the expected native mode is
-`5120x2880@120`.
+**Automatic repair.** The tray checks the display after it starts, after the XDR
+was connected again, after the PC woke up, and after the layout changed.
+Switching the layout and switching HDR on are quick and need no black screen. If
+5K60 is missing or Windows reports no HDR support, a scheduled task with
+administrator rights repairs the connection. The screen then turns black for a
+while. A notice says so before, and another one tells how it ended. Devices at the USB ports of the display
+are disconnected for that time, too, so do not copy files to a drive there while
+5K60 or HDR is missing.
 
-This repo currently uses:
+The tray limits itself. It repairs nothing while the screen is off, waits when
+Windows gives no clear answer, stops after a few tries on the same connection,
+and runs at most 8 repairs within an hour. While another external display is
+connected, it does not rebuild the connection for HDR. While both displays are
+lit, it repairs nothing by itself. If you change the resolution or switch HDR off
+yourself, it stays that way until you change it back. The simple mode that you can
+choose during a repair stays until you connect the display again or restart
+Windows. The switch in the first row of the panel turns automatic repair off.
+`docs/Integrated-Repair-Rules.md` lists the exact rules.
 
-- a staged `2560x1440@60` safety mode for startup and reconnect repair
-- a follow-up restore to the highest available native mode, preferring the
-  display profile refresh rate
-- a direct native restore when a repair was only deferred because a fullscreen
-  app was active
-- a topology signature watcher that re-applies external-only mode after
-  sleep/resume, Thunderbolt reconnect, lid-close topology changes, or `1/2`
-  combined-display transitions
-- an HDR hot-plug watcher that probes the live `HighDynamicRangeSupported` gate
-  after reconnect: if HDR is supported but inactive, it sends the lightweight
-  HDR enable request; if the gate is false or unknown, it queues the full
-  integrated USB4/5K/HDR repair path through the installed on-demand elevated
-  auto-repair task and keeps retry state pending until live probes verify HDR
-- a transaction guard for the elevated auto-repair task: topology/lid-state
-  events that arrive while the integrated task is already running are coalesced
-  into the current repair instead of launching another topology refresh or task
-  run
-- an HDR-gate backoff state: when the desktop is already stable at 5K60 but
-  Windows still reports `HighDynamicRangeSupported=False`, the controller stops
-  looping deep repairs and waits for a fresh Thunderbolt reconnect, power
-  resume, successful HDR probe, or the next controlled retry window; this
-  backoff is persisted locally so restarting the tray does not immediately
-  repeat the same failed HDR-gate repair
-- a one-click repair preflight: the tray checks current 5K60 mode, enumerated
-  5K60 support, HDR active state, brightness worker processes, and the hardware
-  brightness HID read before it runs a disruptive repair; if everything is
-  already healthy, it skips the repair
-- a native-mode guard that refuses to treat fallback modes such as
-  `1920x1080@60` as success unless `-AllowLowResolutionFallback` is passed
-- a silent-first automation guard: background repair avoids `DisplaySwitch.exe`
-  and the graphics reset hotkey unless an explicit manual fallback flag is
-  passed, preventing Windows' projection UI from interrupting foreground work
+**Repair by hand.** `Repair` in the panel or in the menu asks first and says what
+will happen. If nothing is missing, it says so. Windows then asks for
+administrator rights, unless the tray already has them. A window shows the
+current step, the completed ones, and the log. It can be minimised or closed: the
+repair goes on, and a notice tells how it ended. It can also end the repair, which writes back what was changed; with a dark
+screen, hold the space bar for two seconds. The reports are in the `reports`
+folder of the installation.
 
-That keeps reconnect behavior conservative while reducing extra fullscreen-exit
-flash.
+**If a repair does not help,** the panel says what to do next: connect the cable
+again, restart Windows, or unplug another display. You are never asked to do the
+same thing twice. `Keep as is` ends the reminders.
 
-Use the tray action `恢复 XDR 原生 HDR 与 5K60` for an XDR that has a 5K desktop
-but has lost HDR. Click the status or progress bar to see the current step,
-completed steps and the repair log. A verified Thunderbolt disconnect and
-reconnect can start the same recovery automatically.
+**How HDR comes back.** Windows reports HDR for the XDR only when it knows the
+display by its own identity `APPAE3A`. If it uses the generic identity `MS_0001`
+instead, 5K60 can work, but HDR cannot. The repair then restarts the display's
+USB4 router, so that Windows identifies the display again. This took one round
+on November 29, 2026 and two rounds on August 5. A repair allows two. It checks
+after each step, stops once HDR is back, and never restarts Windows or the Apple
+USB hub.
 
-During the November 29, 2026 test, the fallback monitor `MS_0001` ran at
-5120 × 2880 at 60 Hz with wide color. A graphics refresh changed the Windows
-adapter and display target assigned to the same XDR and briefly activated the
-laptop panel. The controller now follows those changes using the XDR monitor
-interface, USB device identity and USB4 device router. It restores external-only
-projection before continuing. It backs up the fallback EDID before monitor
-re-enumeration and restores it if the repair fails and the original target is available.
+The second round also uses the built-in panel for a moment. With the lid closed,
+that step is left out. HDR has come back without it as well, so you need not open
+the lid; the panel only mentions that a repair has one more way with the lid open.
 
-After the XDR device router restarted, Windows reported the native Apple
-monitor `APPAE3A` with HDR active. This took one round on November 29 and two
-on August 5. The controller allows up to two rounds, checks after each step
-and stops once HDR returns. The November run also verified 5K60 and hardware
-brightness. Windows and the Apple USB hub received no restart command.
+If the Apple USB repair has returned code `3010`, the panel asks you to connect
+the cable again, and if that does not help, to restart Windows.
 
-Windows Settings shows HDR for the display selected on the page. In the
-November test, Settings selected the inactive laptop panel even though only
-the external display was active. Selecting `StudioDisplay` on the HDR page
-showed the enabled switch immediately. Use the display name when checking
-the result because Windows can assign different screen numbers after reconnects.
+**If the tray itself gets stuck,** it notices and starts again within seconds; a
+notice tells you, and your settings stay. That covers a tray that does not
+answer, one whose windows Windows no longer draws, for example after a crash of
+its own `dwm.exe`, and one that has disappeared. A repair that is under way goes
+on meanwhile. The reason is in the log.
 
-When the repair is launched manually from the tray, the controller first
-summarizes the missing conditions. If only the brightness workers are stopped,
-it restarts them without running topology/HDR repair. If deep USB4/HDR/Apple HID
-repair is required and the tray is not already elevated, Windows UAC is shown
-immediately before the progress window starts. The progress window tracks the
-actual repair child process and stops with a useful status even if a script
-exits before writing its final completion marker.
+**HDR in Windows Settings.** Settings shows HDR for the display that is selected
+on the page. In the November test, that was the inactive laptop panel, although
+only the external display was active. Select `StudioDisplay` on the HDR page to
+see the right switch. Go by the name, because Windows can number the displays
+differently after a reconnect.
 
-Automatic hot-plug repair instead runs through a hidden on-demand elevated
-scheduled task so USB4 and HDR recovery can run without a fresh UAC prompt on
-every Thunderbolt reconnect. Temporary black screens or display flashes can
-still happen when Windows changes topology, re-enumerates USB4, or applies HDR,
-but the integrated script now skips external-only/5K/HDR stages that are already
-satisfied. Tray startup and hot-plug topology handling use the same stable-5K60
-guard, so they do not bounce through the 2K safety mode when the Studio Display
-is already the only active 5K60 screen. Automatic progress is reflected in the
-tray status and the logs under the installed `reports` folder.
+**Permission.** Windows does not let a program give itself administrator rights.
+The installer therefore registers the repair task once, for which Windows asks
+you. If the task is missing later, the first row of the panel says so, and you can
+give the permission there. A task that you disabled stays disabled.
 
-Hot-plug automation no longer runs a standalone external-topology repair before
-HDR. Reconnect, resume, and topology-change events now queue the same integrated
-pipeline used by the one-click repair, and that pipeline decides which stages
-can be skipped.
+Automatic repair uses no projection window (`DisplaySwitch.exe`, Win+P) and no
+graphics reset hotkey, so it does not take the focus from games, calls, or work.
 
-The successful recovery recipe is persisted only after the launcher reaches
-`code=0`: current 5120x2880, enumerated 5120x2880@60, HDR supported and active,
-and readable Studio Display HID brightness. If the active `MS_0001` monitor
-identity appears, the controller treats the Boot Camp-style monitor INF as the
-single default HDR path. Generic/Digital Flat Panel `monitor.inf` can preserve a
-5K mode table, but it is diagnostic-only because it has repeatedly failed to
-open the HDR capability gate on this setup.
-
-Automatic repair is intentionally quiet-first. It uses `SetDisplayConfig`,
-PnP rescans, monitor restart, and Apple USB4 router retraining before any
-interactive fallback. `DisplaySwitch.exe`/Win+P-style projection UI and the
-graphics reset hotkey are reserved for explicit manual troubleshooting flags so
-background brightness/HDR recovery does not steal focus from games, calls, or
-work apps.
-
-Discord/game-specific repair helpers are not part of the public controller.
-Game resolution issues should be handled through the generic mode-table
-diagnostic method in `docs/Game-Resolution-Troubleshooting.md`, not by shipping
-per-app fixers in the tray or release package.
-
-Windows does not allow a non-elevated tray app to silently grant itself
-administrator rights. The controller therefore bootstraps this safely: if the
-on-demand elevated task is missing, the tray can launch a one-time UAC prompt to
-register it. Approve that prompt once; future hot-plug repair runs through the
-registered task without asking again. You can also trigger the same prompt from
-the tray entry `自动修复权限：注册/修复`.
-
-The installer also repairs this permission path. It first checks whether the
-on-demand task already exists and points at the current install folder. If the
-task is missing or stale and the installer is not already elevated, it launches
-the same registrar through UAC, waits for it to finish, and verifies success
-through Task Scheduler or the registrar log. A normal non-elevated PowerShell
-session may still fail to query the task with `Access denied` or a misleading
-`schtasks` error; that does not necessarily mean hot-plug repair is broken.
+Discord- and game-specific repair helpers are not part of the public controller.
+Handle game resolutions with the method in
+`docs/Game-Resolution-Troubleshooting.md`.
 
 ### Studio Display XDR 1080p Fallback
 
@@ -388,65 +434,43 @@ avoid docks and passive adapters, use the Apple Thunderbolt 5 Pro cable or an
 equivalent certified cable, and update BIOS, USB4/Thunderbolt, Intel graphics,
 and NVIDIA drivers.
 
-To force a refresh without changing low-resolution settings:
+For the complete repair, use the panel or run:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\Refresh-StudioDisplayXdrLink.ps1
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\StudioDisplayTools\StudioDisplayManager\Repair-StudioDisplayIntegrated.ps1" -Apply -Elevate -RestartAppleUsb4Router
 ```
 
-If the normal refresh still leaves Windows at `DISPLAY\MS_0001`, run the
-administrator path so Windows can rescan Plug and Play devices:
+Without `-Apply` it only checks and tells what it would do. It works in this
+order and changes only what does not work: XDR as the only lit display, 5K60,
+HDR, brightness. The rule that matters most is stricter than "the desktop is
+currently 5K": `5120x2880@60` must also appear in the enumerated mode table.
+Without it, games see only low resolutions, and HDR is not touched.
+
+- `-RecoverXdrNativeHdr` also rebuilds the display link if Windows reports no HDR
+  support. The tray adds this if HDR is missing.
+- `-EnsureBootCampMonitorDriver` installs the monitor driver again, even if
+  Windows already uses it. Without it, the driver is installed only when Windows
+  uses the generic identity `MS_0001` without this project's driver.
+- `-AllowWcgFallback` accepts a wide-gamut picture without HDR. The repair never
+  does that by itself.
+
+To only make Windows detect the display again, run the link refresh. It stops as
+soon as Windows lists 5K60:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\Refresh-StudioDisplayXdrLink.ps1 -Elevate
 ```
 
-For the strongest software refresh, restart the current fallback monitor device
-after the elevated scan:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\Refresh-StudioDisplayXdrLink.ps1 -Elevate -RestartFallbackMonitor
-```
-
-If the monitor driver and EDID are correct but Windows still has a stale USB4
-display capability cache, run the deep retrain path. This restarts the Apple
-Studio Display XDR USB4 router, so a short display/audio/camera disconnect is
-expected:
+If that is not enough, let it also restart the generic monitor device and the
+display's USB4 router. Its picture, sound, and camera then drop out for some
+seconds:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\Refresh-StudioDisplayXdrLink.ps1 -Elevate -RestartFallbackMonitor -RestartAppleUsb4Router
 ```
 
-For the current all-in-one repair order, run:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\Repair-StudioDisplayIntegrated.ps1 -Apply -Elevate -RestartAppleUsb4Router
-```
-
-The integrated path keeps previously working features separate: brightness HID
-validation does not write color state, HDR repair does not silently downgrade to
-WCG unless `-AllowWcgFallback` is passed, and USB4/monitor re-enumeration runs
-before HDR repair.
-
-The rule that matters most for HDR is stricter than "the desktop is currently
-5K": `5120x2880@60` must also appear in the enumerated mode table. If the
-desktop is 5K but the mode table only exposes 1080p, the integrated repair
-does USB4/monitor re-enumeration first and skips HDR writes until the mode table
-is stable.
-
-The integrated repair includes the Boot Camp-style monitor-driver identity for
-active `MS_0001` sessions by default. This keeps hot-plug recovery on one
-transactional path instead of racing Generic/Digital Flat Panel fallback against
-the Boot Camp-style identity:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\Repair-StudioDisplayIntegrated.ps1 -Apply -Elevate -EnsureBootCampMonitorDriver -RestartAppleUsb4Router
-```
-
-That path pauses the brightness mirror and brightness-key bridge before display
-re-enumeration, installs or verifies the monitor INF, waits for the
-Boot Camp-style identity to settle, retrains USB4, attempts HDR, and only then
-restores the brightness services.
+When the picture is back, the tray checks the display as after a new connection
+and may repair what is still missing.
 
 See `docs/Integrated-Repair-Rules.md` for the rules this pipeline must preserve
 when new HDR, USB4, display-mode, or brightness fixes are added.
@@ -518,12 +542,15 @@ Attempt installation with administrator elevation:
 powershell -ExecutionPolicy Bypass -File .\Install-StudioDisplayBootCampStyleMonitorDriver.ps1 -EnableHdrMetadata -Apply -Elevate
 ```
 
-For active `MS_0001` sessions, this is the default HDR identity used by the
-integrated repair. It is still Windows-local and does not alter the display
-EEPROM, firmware, or macOS behavior. If Windows rejects the unsigned INF, the
-generated package and log are left under
-`drivers\StudioDisplayXdrBootCampStyleMonitor\` for manual inspection or
-signing.
+The integrated repair installs this driver when Windows uses `MS_0001` without
+it. It keeps 5K60 available there. HDR itself has so far come back only with the
+display's own identity `APPAE3A`, see "How HDR comes back" above. The driver is
+Windows-local and does not alter the display EEPROM, firmware, or macOS
+behavior. Windows only takes a signed driver, so the repair makes a certificate
+on this PC, signs the driver with it, and has Windows trust it (`LocalMachine\My`,
+`Root` and `TrustedPublisher`). It leaves the PC with the driver. If Windows still
+rejects the driver, the package and the log are under
+`drivers\StudioDisplayXdrBootCampStyleMonitor\`.
 
 ## Game Resolution Method
 
@@ -556,17 +583,15 @@ greyed out on some Arc GPUs as a known driver issue, so if Windows reports true
 HDR but the menu remains disabled, update/test the GPU driver path before
 treating it as an EDID failure.
 
-## Build a Release ZIP
-
-To create a distributable ZIP that is safe to upload to GitHub Releases:
+## Build a Release
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\Build-Release.ps1 -Version 0.1.8
+powershell -ExecutionPolicy Bypass -File .\Build-Release.ps1
 ```
 
-The script writes a clean bundle to
-`dist\StudioDisplayXdrWinController-v0.1.8` and also creates
-`dist\StudioDisplayXdrWinController-v0.1.8.zip`.
+The script builds what can be uploaded to GitHub Releases, for the version that
+is written in `VERSION`: `dist\Dropline-Setup-<version>.exe` with its checksum,
+and `dist\StudioDisplayXdrWinController-v<version>.zip` with the scripts.
 
 Runtime artifacts such as logs, backups, and build output are intentionally
 excluded from version control and the release bundle.
@@ -574,13 +599,15 @@ excluded from version control and the release bundle.
 ## Privacy and Scope
 
 - This repository does not ship Apple Boot Camp binaries.
-- The project only includes PowerShell automation and small helper launchers.
+- The project only includes PowerShell automation, small helper launchers, a small
+  setup program whose source is here, and three open typefaces.
 - Machine-specific items such as local logs, generated backups, and the
   current user's SID are not meant to be committed.
 
 ## License
 
-This project is released under the MIT License. See [LICENSE](LICENSE).
+This project is released under the MIT License. See [LICENSE](LICENSE). The fonts
+in `fonts` are under the SIL Open Font License. See [OFL.txt](fonts/OFL.txt).
 
 ## Sources
 

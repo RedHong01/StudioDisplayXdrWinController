@@ -3,878 +3,472 @@ param(
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA "StudioDisplayTools\StudioDisplayManager"),
     [int]$DurationMinutes = 20,
     [int]$PollSeconds = 3,
-    [int]$CompletionQuietSeconds = 75,
     [switch]$ExitAfterTaskCompletes,
     [switch]$ReplaceExisting,
-    [string]$RunLabel = "passive hot-plug observer",
-    [string]$TaskName = "Studio Display XDR Win Controller Auto Repair"
+    [string]$RunLabel = "passive hot-plug observer"
 )
 
-$ErrorActionPreference = "Continue"
+# Records what an automatic repair does after a reconnect, a resume or a display change. It only reads: it starts
+# no repair and changes no display state. With -ExitAfterTaskCompletes it ends as soon as nothing has happened for
+# $quietSeconds; -DurationMinutes is the upper limit.
 
-function Resolve-StudioDisplayPowerShellExe {
-    $candidates = @(
-        (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"),
-        (Join-Path $PSHOME "powershell.exe")
-    )
+. (Join-Path $PSScriptRoot "StudioDisplayProcess.ps1")
+. (Join-Path $PSScriptRoot "StudioDisplayState.ps1")
+. (Join-Path $PSScriptRoot "StudioDisplayHid.ps1")
+$ErrorActionPreference = "Continue" # One failed write must not end the watch.
 
-    foreach ($candidate in $candidates) {
-        if (-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path -LiteralPath $candidate)) {
-            return $candidate
-        }
-    }
+$taskName = "Studio Display XDR Win Controller Auto Repair"
+# The tray repeats a failed repair about 90 seconds after its end, so the observer has to wait longer than that.
+$quietSeconds = 120
+$silentRepairSeconds = 90
 
-    $command = Get-Command powershell.exe -ErrorAction SilentlyContinue
-    if ($command -and (Test-Path -LiteralPath $command.Source)) {
-        return $command.Source
-    }
+$reportsRoot = Join-Path $InstallRoot "reports"
+$sharedLog = Join-Path $InstallRoot "SystemBrightnessMirror.log"
+$pidPath = Join-Path $InstallRoot "StudioDisplayPassiveHotplugObserver.pid"
+$reportName = "StudioDisplayPassiveHotplugObserver-{0:yyyyMMdd-HHmmss}" -f (Get-Date)
+$jsonlPath = Join-Path $reportsRoot "$reportName.jsonl"
+$summaryPath = Join-Path $reportsRoot "$reportName.summary.json"
 
-    return "powershell.exe"
+# What the lines of the repair logs and of the shared log tell. The first match counts.
+$stagePatterns = [ordered]@{
+    ScheduledTaskStarted = 'Automatic repair started\.'
+    RepairSkipped = 'Automatic repair finished with exit code 8|Integrated repair finished with exit code 8'
+    NativeHdrRecovery = 'Native recovery before:'
+    BootCampStyleIdentityRefresh = 'Running Boot Camp-style monitor driver'
+    ExternalOnlyTopologyRepair = 'Running external-only topology repair'
+    XdrLinkRefresh = 'Running Studio Display XDR link refresh'
+    FallbackMonitorRestart = 'Fallback monitor preparation:'
+    AppleUsb4RouterRestart = "Restarting the display's USB4 router"
+    FiveK60ModeTableRecovered = 'Windows lists 5K60\. Restoring'
+    AppleUsbHidInterfaceRepair = 'Running Apple USB/HID interface repair|Studio Display Apple USB interface repair started'
+    HdrStateRepair = 'Running HDR state repair'
+    BrightnessRestore = 'Brightness services started again|The tray starts the brightness services again'
+    CompleteCode0 = 'Automatic repair finished with exit code 0|Integrated repair finished with exit code 0'
+    CompleteWithFailure = 'Automatic repair finished with exit code [1-9]|Integrated repair finished with exit code [1-9]'
+}
+$issuePatterns = [ordered]@{
+    HdrPacketBlockedBeforeSend = 'HDR state request was not sent because Windows reports HighDynamicRangeSupported=False'
+    NativeHdrRecoveryStopped = 'Native HDR repair interrupted:|Native XDR recovery deferred:'
+    Desktop5KButModeTableDegraded = 'current mode 5120x2880@\d+Hz, 5K at no Hz'
+    HdrCapabilityGateClosed = 'HDR supported=False'
+    WcgIsNotHdr = 'mode=WCG'
+    AppleUsbMi08Mi09FailedStart = 'MI_0[89]\b.*problem=CM_PROB_FAILED_START'
+    AppleUsbRestartRequiresReboot = 'APPLE_USB_REBOOT_REQUIRED=True|System reboot is needed to complete configuration operations|exitCode=3010'
+    AppleUsbReferenceModeStillFailedAfterRestart = 'Apple USB interface repair finished with unresolved failed interfaces'
 }
 
-$installRoot = $InstallRoot
-$reportsRoot = Join-Path $installRoot "reports"
-$sessionId = Get-Date -Format "yyyyMMdd-HHmmss"
-$jsonlPath = Join-Path $reportsRoot ("StudioDisplayPassiveHotplugObserver-{0}.jsonl" -f $sessionId)
-$summaryPath = Join-Path $reportsRoot ("StudioDisplayPassiveHotplugObserver-{0}.summary.json" -f $sessionId)
-$pidPath = Join-Path $installRoot "StudioDisplayPassiveHotplugObserver.pid"
-$powershellExe = Resolve-StudioDisplayPowerShellExe
-$schtasksExe = Join-Path $env:SystemRoot "System32\schtasks.exe"
-$resolutionLadderScript = Join-Path $installRoot "Test-StudioDisplayResolutionLadder.ps1"
-$displayHelperError = $null
-try {
-    . (Join-Path $installRoot "StudioDisplayHid.ps1")
-}
-catch {
-    $displayHelperError = $_.Exception.Message
-}
-finally {
-    $ErrorActionPreference = "Continue"
-}
-
-New-Item -ItemType Directory -Force -Path $reportsRoot -ErrorAction SilentlyContinue | Out-Null
-
-function Test-ObserverProcessRunning {
-    param([int]$ProcessId)
-
-    if ($ProcessId -le 0 -or $ProcessId -eq $PID) {
-        return $false
-    }
-
-    try {
-        $process = Get-Process -Id $ProcessId -ErrorAction Stop
-        return [bool]$process
-    }
-    catch {
-        return $false
-    }
-}
-
-function Get-ObserverKeepProcessIds {
-    $keep = @{}
-    $keep[[int]$PID] = $true
-
-    try {
-        $current = Get-CimInstance Win32_Process -Filter "ProcessId=$PID" -ErrorAction Stop
-        if ($current -and $current.ParentProcessId) {
-            $keep[[int]$current.ParentProcessId] = $true
-        }
-    }
-    catch {
-    }
-
-    return $keep
-}
-
-function Stop-ObserverSiblingProcesses {
-    if (-not $ReplaceExisting) {
-        return
-    }
-
-    try {
-        $keep = Get-ObserverKeepProcessIds
-        $scriptNamePattern = [regex]::Escape((Split-Path -Leaf $PSCommandPath))
-        $matches = @(
-            Get-CimInstance Win32_Process -ErrorAction Stop |
-                Where-Object {
-                    $_.ProcessId -and
-                    -not $keep.ContainsKey([int]$_.ProcessId) -and
-                    $_.CommandLine -match $scriptNamePattern
-                }
-        )
-
-        foreach ($match in $matches) {
-            try {
-                Stop-Process -Id ([int]$match.ProcessId) -Force -ErrorAction Stop
-                Write-Host ("[{0}] observer Replaced stale passive observer process PID {1}." -f (Get-Date -Format "HH:mm:ss"), [int]$match.ProcessId)
-            }
-            catch {
-                Write-Host ("[{0}] observer Stale passive observer process PID {1} could not be replaced: {2}" -f (Get-Date -Format "HH:mm:ss"), [int]$match.ProcessId, $_.Exception.Message)
-            }
-        }
-
-        if ($matches.Count -gt 0) {
-            Remove-Item -LiteralPath $pidPath -Force -ErrorAction SilentlyContinue
-            Write-Host ("[{0}] observer Cleared passive observer PID file after stale sibling replacement." -f (Get-Date -Format "HH:mm:ss"))
-        }
-    }
-    catch {
-        Write-Host ("[{0}] observer Could not enumerate stale passive observer processes; falling back to PID-file singleton only: {1}" -f (Get-Date -Format "HH:mm:ss"), $_.Exception.Message)
-    }
-}
-
+# Only one observer writes reports at a time.
 function Initialize-ObserverSingleton {
-    if (-not (Test-Path -LiteralPath $pidPath)) {
-        return
+    $existing = Get-StudioDisplayPidFileProcess -Path $pidPath
+    if ($existing -and -not $ReplaceExisting) {
+        Write-Host ("[{0:HH:mm:ss}] observer Passive hot-plug observer already running as PID {1}; use -ReplaceExisting for a fresh test chain." -f (Get-Date), $existing.Id)
+        exit 9
     }
+    if (-not $ReplaceExisting) { return }
 
-    $existingPidText = Get-Content -LiteralPath $pidPath -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($existingPidText -notmatch '^\d+$') {
-        Remove-Item -LiteralPath $pidPath -Force -ErrorAction SilentlyContinue
-        return
-    }
-
-    $existingPid = [int]$existingPidText
-    if (-not (Test-ObserverProcessRunning -ProcessId $existingPid)) {
-        Remove-Item -LiteralPath $pidPath -Force -ErrorAction SilentlyContinue
-        return
-    }
-
-    if ($ReplaceExisting) {
-        try {
-            Stop-Process -Id $existingPid -Force -ErrorAction Stop
-            Start-Sleep -Milliseconds 500
-            Remove-Item -LiteralPath $pidPath -Force -ErrorAction SilentlyContinue
-            Write-Host ("[{0}] observer Replaced existing passive observer PID {1}." -f (Get-Date -Format "HH:mm:ss"), $existingPid)
-        }
-        catch {
-            if (-not (Test-ObserverProcessRunning -ProcessId $existingPid)) {
-                Remove-Item -LiteralPath $pidPath -Force -ErrorAction SilentlyContinue
-                Write-Host ("[{0}] observer Cleared stale passive observer PID {1}; process already exited." -f (Get-Date -Format "HH:mm:ss"), $existingPid)
-                return
-            }
-
-            Write-Host ("[{0}] observer Existing passive observer PID {1} could not be replaced: {2}" -f (Get-Date -Format "HH:mm:ss"), $existingPid, $_.Exception.Message)
+    foreach ($process in @($existing) + @(Get-StudioDisplayScriptProcess -Path $PSCommandPath) | Where-Object { $_ } | Sort-Object Id -Unique) {
+        if (-not (Stop-StudioDisplayProcess -Process $process)) {
+            Write-Host ("[{0:HH:mm:ss}] observer Existing passive observer PID {1} could not be replaced." -f (Get-Date), $process.Id)
             exit 9
         }
-        return
+        Write-Host ("[{0:HH:mm:ss}] observer Replaced existing passive observer PID {1}." -f (Get-Date), $process.Id)
     }
-
-    Write-Host ("[{0}] observer Passive hot-plug observer already running as PID {1}; use -ReplaceExisting for a fresh test chain." -f (Get-Date -Format "HH:mm:ss"), $existingPid)
-    exit 9
 }
 
-Stop-ObserverSiblingProcesses
-Initialize-ObserverSingleton
-Set-Content -LiteralPath $pidPath -Value $PID -Encoding ascii -ErrorAction SilentlyContinue
+function New-ObserverState {
+    param([Parameter(Mandatory = $true)][DateTime]$Now)
 
-if (-not ([System.Management.Automation.PSTypeName]'StudioDisplayObserverUser32').Type) {
-    Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-
-public static class StudioDisplayObserverUser32 {
-    [StructLayout(LayoutKind.Sequential)]
-    public struct LASTINPUTINFO {
-        public uint cbSize;
-        public uint dwTime;
+    @{
+        StartedAt = $Now
+        ActiveAt = $Now     # last time that a repair ran or wrote, the display changed or the tray decided anew
+        ProgressAt = $Now   # last line of a repair, its start or the last report of its silence
+        OverlapAt = [DateTime]::MinValue
+        OverlapCount = 0
+        Stage = "observer-started"
+        Decision = $null
+        IssueCounts = [ordered]@{}
+        StageIssues = New-Object System.Collections.Generic.HashSet[string]
+        SawRepairRunning = $false
+        Snapshot = [ordered]@{}
+        Offsets = @{}       # how far each log has been read, in bytes
     }
-
-    [DllImport("user32.dll")]
-    public static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
-
-    [DllImport("user32.dll")]
-    public static extern IntPtr GetForegroundWindow();
-
-    [DllImport("user32.dll")]
-    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-}
-"@ -ErrorAction SilentlyContinue
-}
-
-$script:offsets = @{}
-$script:lastStage = "observer-started"
-$script:sawTaskRunning = $false
-$script:lastTaskState = $null
-$script:lastLogWriteAt = Get-Date
-$script:lastAnyLogReadAt = Get-Date
-$script:lastSnapshotAt = [DateTime]::MinValue
-$script:lastStallEventAt = [DateTime]::MinValue
-$script:lastUserOverlapAt = [DateTime]::MinValue
-$script:userOverlapCount = 0
-$script:issueCounts = @{}
-$script:stageTimeline = New-Object System.Collections.Generic.List[object]
-$script:latestIssue = $null
-
-function Add-Issue {
-    param([string]$Issue)
-
-    if ([string]::IsNullOrWhiteSpace($Issue)) {
-        return
-    }
-
-    if (-not $script:issueCounts.ContainsKey($Issue)) {
-        $script:issueCounts[$Issue] = 0
-    }
-    $script:issueCounts[$Issue]++
-    $script:latestIssue = $Issue
 }
 
 function Write-ObserverEvent {
     param(
-        [Parameter(Mandatory = $true)]
-        [string]$Kind,
-        [string]$Stage = $script:lastStage,
-        [string]$Message = "",
-        [object]$Data = $null
+        [Parameter(Mandatory = $true)][string]$Kind,
+        [string]$Message,
+        [object]$Data
     )
 
-    $event = [ordered]@{
-        Timestamp = (Get-Date).ToString("o")
+    $now = Get-Date
+    $line = [ordered]@{
+        Timestamp = $now.ToString("o")
         Kind = $Kind
-        Stage = $Stage
+        Stage = $state.Stage
         Message = $Message
         Data = $Data
-    }
+    } | ConvertTo-Json -Depth 8 -Compress
+    # Add-Content loses this line and often many after it when a virus scanner reads the report at the same time.
+    try { [IO.File]::AppendAllText($jsonlPath, "$line`r`n", [Text.Encoding]::UTF8) }
+    catch { Write-Host "The report lacks one $Kind line. $($_.Exception.Message)" }
+    if ($Kind -ne "snapshot") { Write-Host ("[{0:HH:mm:ss}] {1} {2}" -f $now, $Kind, $Message) }
+}
 
-    $event | ConvertTo-Json -Depth 8 -Compress | Add-Content -LiteralPath $jsonlPath -Encoding utf8 -ErrorAction SilentlyContinue
-    if ($Kind -in @("stage", "issue", "stall", "complete", "observer")) {
-        Write-Host ("[{0}] {1} {2}" -f (Get-Date -Format "HH:mm:ss"), $Kind, $Message)
+# The logs that repairs write: one of the scheduled launcher, and a new one for every repair and link refresh.
+function Get-RepairLog {
+    foreach ($log in ([IO.DirectoryInfo]$reportsRoot).GetFiles("StudioDisplay*.log")) {
+        if ($log.Name -match '^StudioDisplay(AutoRepairTask\.|AutoIntegratedRepair-|IntegratedRepair-|XdrLinkRefresh-)') { $log }
     }
 }
 
-function Set-ObserverStage {
+# Returns the lines that a log has gained since the last call. A line without its end waits for the next call.
+function Read-NewLogLine {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    # The full sharing lets others write, rename and delete the log meanwhile.
+    try { $stream = [IO.File]::Open($Path, "Open", "Read", "ReadWrite, Delete") }
+    catch { return }
+    try {
+        $start = [long]$state.Offsets[$Path]
+        if ($stream.Length -lt $start) { $start = 0 } # A new log took the place of the old one.
+        $bytes = New-Object byte[] ($stream.Length - $start)
+        $stream.Position = $start
+        $read = $stream.Read($bytes, 0, $bytes.Length)
+    }
+    finally { $stream.Dispose() }
+
+    $length = if ($read) { [Array]::LastIndexOf($bytes, [byte]10, $read - 1) + 1 } else { 0 }
+    $state.Offsets[$Path] = $start + $length
+    $text = [Text.Encoding]::UTF8.GetString($bytes, 0, $length)
+    # Repairs write UTF-8, the tray the code page of the system.
+    if ($text.Contains([string][char]0xFFFD)) { $text = [Text.Encoding]::Default.GetString($bytes, 0, $length) }
+    $text.TrimStart([char]0xFEFF) -split "\r?\n" | Where-Object { $_.Trim() }
+}
+
+# Counts an issue. A log line that shows it is reported once in each stage; the log itself has all of them.
+function Add-Issue {
+    param([Parameter(Mandatory = $true)][string]$Issue, [string]$Line, [string]$Source)
+
+    $state.IssueCounts[$Issue]++
+    if ($Line -and $state.StageIssues.Add($Issue)) {
+        Write-ObserverEvent -Kind "issue" -Message $Issue -Data @{ Source = $Source; Line = $Line }
+    }
+}
+
+function Register-LogLine {
     param(
-        [Parameter(Mandatory = $true)]
-        [string]$Stage,
-        [string]$Message = ""
+        [Parameter(Mandatory = $true)][string]$Line,
+        [Parameter(Mandatory = $true)][string]$Source
     )
 
-    if ($script:lastStage -ne $Stage) {
-        $script:lastStage = $Stage
-        $entry = [pscustomobject]@{
-            At = (Get-Date).ToString("o")
-            Stage = $Stage
-            Message = $Message
+    # The tray also writes a decision again when only the state of the display has changed.
+    if ($Line -match 'Pipeline decision for .+?: stage=(\w+) action=(\w+)') {
+        $decision = "$($Matches[1]) $($Matches[2])"
+        if ($decision -ne $state.Decision) {
+            $state.Decision = $decision
+            Write-ObserverEvent -Kind "decision" -Message $decision -Data @{ Source = $Source; Line = $Line }
         }
-        $script:stageTimeline.Add($entry) | Out-Null
-        Write-ObserverEvent -Kind "stage" -Stage $Stage -Message $Message
-    }
-}
-
-function Initialize-LogOffset {
-    param([string]$Path)
-
-    if (-not (Test-Path -LiteralPath $Path)) {
         return
     }
 
-    try {
-        $item = Get-Item -LiteralPath $Path -ErrorAction Stop
-        $script:offsets[$Path] = [int64]$item.Length
-    }
-    catch {
-    }
-}
-
-function Read-NewLogLines {
-    param([string]$Path)
-
-    if (-not (Test-Path -LiteralPath $Path)) {
-        return @()
-    }
-
-    try {
-        $item = Get-Item -LiteralPath $Path -ErrorAction Stop
-        $start = 0L
-        if ($script:offsets.ContainsKey($Path)) {
-            $start = [int64]$script:offsets[$Path]
+    foreach ($stage in $stagePatterns.Keys) {
+        if ($Line -notmatch $stagePatterns[$stage]) { continue }
+        if ($stage -ne $state.Stage) {
+            $state.Stage = $stage
+            $state.StageIssues.Clear()
+            Write-ObserverEvent -Kind "stage" -Message $Line
         }
-
-        if ($item.Length -lt $start) {
-            $start = 0L
-        }
-
-        if ($item.Length -eq $start) {
-            return @()
-        }
-
-        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
-        try {
-            $stream.Seek($start, [System.IO.SeekOrigin]::Begin) | Out-Null
-            $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8, $true)
-            $text = $reader.ReadToEnd()
-        }
-        finally {
-            if ($reader) { $reader.Dispose() }
-            $stream.Dispose()
-        }
-
-        $script:offsets[$Path] = [int64]$item.Length
-        if ([string]::IsNullOrWhiteSpace($text)) {
-            return @()
-        }
-
-        $script:lastAnyLogReadAt = Get-Date
-        return @($text -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        break
     }
-    catch {
-        return @()
-    }
-}
-
-function Get-LatestLogPath {
-    param([string]$Pattern)
-
-    try {
-        return (Get-ChildItem -LiteralPath $reportsRoot -Filter $Pattern -ErrorAction Stop |
-            Sort-Object LastWriteTime -Descending |
-            Select-Object -First 1).FullName
-    }
-    catch {
-        return $null
+    foreach ($issue in $issuePatterns.Keys) {
+        if ($Line -notmatch $issuePatterns[$issue]) { continue }
+        Add-Issue -Issue $issue -Line $Line -Source $Source
+        break
     }
 }
 
 function Get-TaskState {
-    $state = [ordered]@{
-        Found = $false
-        State = "Unknown"
-        LastRunTime = $null
-        LastTaskResult = $null
-        QuerySource = $null
-        QueryError = $null
-    }
-
     try {
-        $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
-        $info = Get-ScheduledTaskInfo -TaskName $TaskName -ErrorAction SilentlyContinue
-        $state.Found = $true
-        $state.State = [string]$task.State
-        $state.QuerySource = "Get-ScheduledTask"
-        if ($info) {
-            $state.LastRunTime = $info.LastRunTime
-            $state.LastTaskResult = $info.LastTaskResult
-        }
-        return [pscustomobject]$state
-    }
-    catch {
-        $state.QueryError = $_.Exception.Message
-    }
-
-    if (Test-Path -LiteralPath $schtasksExe) {
-        try {
-            $output = @(& $schtasksExe /Query /TN $TaskName /V /FO LIST 2>&1)
-            if ($LASTEXITCODE -eq 0) {
-                $text = $output -join "`n"
-                $state.Found = $true
-                $state.QuerySource = "schtasks"
-                if ($text -match '(?im)^\s*(?:Status|状态)\s*:\s*(.+?)\s*$') {
-                    $state.State = $Matches[1].Trim()
-                }
-                if ($text -match '(?im)^\s*(?:Last Result|上次运行结果|上次结果)\s*:\s*([0-9]+)\s*$') {
-                    $state.LastTaskResult = [int]$Matches[1]
-                }
-            }
-            else {
-                $state.QueryError = "schtasks query failed: $($output -join ' ')"
-            }
-        }
-        catch {
-            $state.QueryError = "schtasks query threw: $($_.Exception.Message)"
-        }
-    }
-
-    return [pscustomobject]$state
-}
-
-function Test-StudioDisplayRepairProcessRunning {
-    try {
-        $processes = @(
-            Get-CimInstance Win32_Process -ErrorAction Stop |
-                Where-Object {
-                    $_.ProcessId -ne $PID -and
-                    $_.CommandLine -match 'Repair-StudioDisplayIntegrated|Repair-StudioDisplayHdrIdentityRollback|Repair-StudioDisplayAppleUsbInterfaces|Refresh-StudioDisplayXdrLink|Install-StudioDisplayBootCampStyleMonitorDriver'
-                }
-        )
-
-        return [bool]($processes.Count -gt 0)
-    }
-    catch {
-        return $false
-    }
-}
-
-function Get-UserActivityState {
-    $idleSeconds = $null
-    $foregroundProcess = $null
-
-    try {
-        $info = New-Object StudioDisplayObserverUser32+LASTINPUTINFO
-        $info.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf($info)
-        if ([StudioDisplayObserverUser32]::GetLastInputInfo([ref]$info)) {
-            $tick = [Environment]::TickCount
-            $elapsed = $tick - [int]$info.dwTime
-            if ($elapsed -lt 0) {
-                $elapsed += [int64][uint32]::MaxValue
-            }
-            $idleSeconds = [math]::Round($elapsed / 1000.0, 1)
-        }
-
-        $pidValue = [uint32]0
-        $handle = [StudioDisplayObserverUser32]::GetForegroundWindow()
-        [void][StudioDisplayObserverUser32]::GetWindowThreadProcessId($handle, [ref]$pidValue)
-        if ($pidValue -gt 0) {
-            $process = Get-Process -Id ([int]$pidValue) -ErrorAction SilentlyContinue
-            if ($process) {
-                $foregroundProcess = $process.ProcessName
-            }
+        $service = New-Object -ComObject Schedule.Service
+        $service.Connect()
+        $task = $service.GetFolder("\").GetTask($taskName)
+        [ordered]@{
+            Found = $true
+            State = ("Unknown", "Disabled", "Queued", "Ready", "Running")[$task.State]
+            LastRunTime = $task.LastRunTime.ToString("s")
+            LastTaskResult = $task.LastTaskResult
         }
     }
     catch {
+        [ordered]@{ Found = $false; State = "Unknown"; QueryError = $_.Exception.Message }
     }
-
-    return [pscustomobject]@{
-        IdleSeconds = $idleSeconds
-        ForegroundProcess = $foregroundProcess
-        UserActiveLikely = [bool]($null -ne $idleSeconds -and $idleSeconds -lt 5)
-    }
-}
-
-function Get-ManagedPidState {
-    param([string]$FileName)
-
-    $path = Join-Path $installRoot $FileName
-    $pidValue = $null
-    $process = $null
-    if (Test-Path -LiteralPath $path) {
-        $raw = Get-Content -LiteralPath $path -ErrorAction SilentlyContinue | Select-Object -First 1
-        $parsed = 0
-        if ([int]::TryParse([string]$raw, [ref]$parsed)) {
-            $pidValue = $parsed
-            $process = Get-Process -Id $pidValue -ErrorAction SilentlyContinue
-        }
-    }
-
-    return [pscustomobject]@{
-        Pid = $pidValue
-        Running = [bool]$process
-    }
-}
-
-function Invoke-ReadOnlyScript {
-    param([string[]]$Arguments)
-
-    try {
-        $output = @(& $powershellExe @Arguments 2>&1)
-        return [pscustomobject]@{
-            ExitCode = $LASTEXITCODE
-            Text = ($output -join "`n")
-        }
-    }
-    catch {
-        return [pscustomobject]@{
-            ExitCode = 999
-            Text = $_.Exception.Message
-        }
-    }
-}
-
-function Get-ResolutionSnapshot {
-    if (-not (Test-Path -LiteralPath $resolutionLadderScript)) {
-        return $null
-    }
-
-    $result = Invoke-ReadOnlyScript -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $resolutionLadderScript)
-    $text = [string]$result.Text
-    $current5K = [bool]($text -match '(?m)^Current mode:\s+5120x2880@')
-    $fiveK60 = [bool](
-        $text -match '(?m)^5K 60Hz legacy Studio Display fallback[^\r\n]*\s5120\s+2880\s+60\s+True(?:\s|$)' -or
-        $text -match '(?m)^Best enumerated mode:\s+5120x2880@60Hz\s*$'
-    )
-    $desktop5KButModeTableLow = [bool]($text -match '(?m)^Current mode:\s+5120x2880@' -and $text -match '(?m)^Best enumerated mode:\s+1920x1080@')
-
-    return [pscustomobject]@{
-        ExitCode = $result.ExitCode
-        Current5K = $current5K
-        FiveK60Enumerated = $fiveK60
-        Desktop5KButModeTableLow = $desktop5KButModeTableLow
-    }
-}
-
-function Get-HdrSnapshot {
-    $sample = [pscustomobject]@{
-        ExitCode = 1
-        Known = $false
-        Reason = $displayHelperError
-        TargetKey = $null
-        MonitorDevicePath = $null
-        HdrSupported = $null
-        HdrUnsupported = $null
-        HdrActive = $null
-        WcgActive = $null
-        HdrUserEnabled = $null
-    }
-    if ($displayHelperError) { return $sample }
-    try {
-        $before = Get-StudioDisplayConnectionSnapshot
-        if (-not ($before.Known -and $before.StudioActive -and $before.StudioTargetKey -and $before.StudioMonitorDevicePath)) {
-            $sample.Reason = 'ActiveXdrUnavailable'
-            return $sample
-        }
-        $sample.TargetKey = $before.StudioTargetKey
-        $sample.MonitorDevicePath = $before.StudioMonitorDevicePath
-        $color = Get-StudioDisplayScopedXdrColor -Connection $before
-        $after = Get-StudioDisplayConnectionSnapshot
-        if (-not ($after.Known -and $after.StudioActive) -or
-            $after.StudioTargetKey -ne $sample.TargetKey -or $after.StudioMonitorDevicePath -ne $sample.MonitorDevicePath) {
-            $sample.Reason = 'TargetChangedDuringQuery'
-            return $sample
-        }
-        if (-not $color -or $color.HighDynamicRangeSupported -isnot [bool] -or
-            $color.ActiveColorMode -notin @('DISPLAYCONFIG_ADVANCED_COLOR_MODE_SDR','DISPLAYCONFIG_ADVANCED_COLOR_MODE_WCG','DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR')) {
-            $sample.Reason = 'ScopedColorUnavailable'
-            return $sample
-        }
-        $active = $color.ActiveColorMode -eq 'DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR'
-        if ($active -and (-not $color.HighDynamicRangeSupported -or -not $color.AdvancedColorEnabled)) {
-            $sample.Reason = 'InconsistentHdrState'
-            return $sample
-        }
-        $sample.Known = $true
-        $sample.ExitCode = 0
-        $sample.HdrSupported = $color.HighDynamicRangeSupported
-        $sample.HdrUnsupported = -not $color.HighDynamicRangeSupported
-        $sample.HdrActive = $active
-        $sample.WcgActive = $color.ActiveColorMode -eq 'DISPLAYCONFIG_ADVANCED_COLOR_MODE_WCG'
-        $sample.HdrUserEnabled = $color.HighDynamicRangeUserEnabled
-    }
-    catch { $sample.Reason = $_.Exception.Message }
-    return $sample
 }
 
 function Get-AppleUsbSnapshot {
-    try {
-        $devices = @(Get-PnpDevice -PresentOnly -ErrorAction Stop |
-            Where-Object { $_.InstanceId -match 'VID_05AC&PID_1116' } |
-            Select-Object Class, FriendlyName, Status, Problem, ConfigManagerErrorCode, InstanceId)
-        $failed = @($devices | Where-Object {
-            $statusNotOk = [bool]($_.Status -and $_.Status -ne "OK")
-            $problemText = [string]$_.Problem
-            $problemNotOk = [bool]($problemText -and $problemText -ne "CM_PROB_NONE")
-            $configText = [string]$_.ConfigManagerErrorCode
-            $configNotOk = [bool]($configText -and $configText -notin @("0", "CM_PROB_NONE"))
-            $statusNotOk -or $problemNotOk -or $configNotOk
-        })
-        $failedMi08Mi09 = @($failed | Where-Object { $_.InstanceId -match 'MI_08|MI_09' })
-        return [pscustomobject]@{
-            QueryOk = $true
-            DeviceCount = $devices.Count
-            FailedCount = $failed.Count
-            FailedMi08Mi09Count = $failedMi08Mi09.Count
-            FailedMi08Mi09 = @($failedMi08Mi09 | ForEach-Object {
-                [pscustomobject]@{
-                    Class = $_.Class
-                    FriendlyName = $_.FriendlyName
-                    Status = $_.Status
-                    Problem = $_.Problem
-                    ConfigManagerErrorCode = $_.ConfigManagerErrorCode
-                    InstanceId = $_.InstanceId
-                }
-            })
-        }
-    }
-    catch {
-        return [pscustomobject]@{
-            QueryOk = $false
-            Error = $_.Exception.Message
-        }
+    try { $problems = [StudioDisplayObserverNative]::GetDeviceProblems("VID_05AC&PID_1116") }
+    catch { return [ordered]@{ QueryOk = $false; QueryError = $_.Exception.InnerException.Message } }
+
+    [ordered]@{
+        QueryOk = $true
+        DeviceCount = $problems.Count
+        Failed = @($problems.Keys | Where-Object { $problems[$_] } | Sort-Object |
+            ForEach-Object { [ordered]@{ InstanceId = $_; ConfigManagerErrorCode = $problems[$_] } })
     }
 }
 
-function Classify-LogLine {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Line,
-        [Parameter(Mandatory = $true)]
-        [string]$Source
-    )
+# Both counts are 32-bit milliseconds that wrap around. The current one is negative after 24.9 days without a restart.
+function Get-IdleSeconds {
+    param([int]$TickCount, [uint32]$LastInput)
 
-    $stage = $null
-    $issue = $null
-    $message = $Line
+    [Math]::Round((([long]$TickCount - $LastInput) -band 0xFFFFFFFFL) / 1000, 1)
+}
 
-    switch -Regex ($Line) {
-        'Scheduled auto repair started|Started scheduled integrated Studio Display auto repair' { $stage = "ScheduledTaskStarted"; break }
-        'Boot Camp-style monitor driver refresh enabled|Running Boot Camp-style monitor driver' { $stage = "BootCampStyleIdentityRefresh"; break }
-        'Boot Camp-style monitor identity is ready before HDR' { $stage = "BootCampStyleIdentityReady"; break }
-        'Running external-only topology repair' { $stage = "ExternalOnlyTopologyRepair"; break }
-        'Running Studio Display XDR link refresh' { $stage = "XdrLinkRefresh"; break }
-        'Restarting fallback monitor device' { $stage = "FallbackMonitorRestart"; break }
-        'Restarting Apple Studio Display XDR USB4 router' { $stage = "AppleUsb4RouterRestart"; break }
-        'Studio Display 5K fallback mode is now enumerated|Best enumerated mode:\s+5120x2880@60Hz' { $stage = "FiveK60ModeTableRecovered"; break }
-        'Running advanced color preflight' { $stage = "HdrPreflight"; break }
-        'Running Apple USB/HID interface repair|Studio Display Apple USB interface repair started' { $stage = "AppleUsbHidInterfaceRepair"; break }
-        'Running HDR state repair' { $stage = "HdrStateRepair"; break }
-        'SystemBrightnessMirror restart result|BrightnessKeyBridge restart result|brightness HID get' { $stage = "BrightnessRestore"; break }
-        'Scheduled auto repair finished with exit code 0|code=0 final validation passed|Integrated repair finished successfully' { $stage = "CompleteCode0"; break }
-        'Scheduled auto repair finished with exit code [1-9]|Integrated repair finished, but 5K60 is still not enumerated|Integrated repair finished with 5K60 enumerated, but HDR is still blocked' { $stage = "CompleteWithFailure"; break }
+function Get-UserActivityState {
+    $idle = Get-IdleSeconds -TickCount ([Environment]::TickCount) -LastInput ([StudioDisplayObserverNative]::GetLastInputTick())
+    $foreground = [StudioDisplayObserverNative]::GetForegroundProcessId()
+    [ordered]@{
+        IdleSeconds = $idle
+        # Without the else, ConvertTo-Json would write {} instead of null.
+        ForegroundProcess = if ($foreground) { (Get-Process -Id $foreground -ErrorAction SilentlyContinue).ProcessName } else { $null }
+        UserActiveLikely = $idle -lt 5
     }
+}
 
-    if ($Line -match 'Current mode:\s+5120x2880@60Hz.*Best enumerated mode:\s+1920x1080@60Hz|max=1920x1080@60Hz') {
-        $issue = "Desktop5KButModeTableDegraded"
-    }
-    elseif ($Line -match 'HighDynamicRangeSupported\s+:\s+False|HighDynamicRangeSupported=False') {
-        $issue = "HdrCapabilityGateClosed"
-    }
-    elseif ($Line -match 'ActiveColorMode\s+:\s+DISPLAYCONFIG_ADVANCED_COLOR_MODE_WCG|WCG/Advanced Color fallback') {
-        $issue = "WcgIsNotHdr"
-    }
-    elseif ($Line -match 'CM_PROB_FAILED_START.*(MI_08|MI_09)|(MI_08|MI_09).*(CM_PROB_FAILED_START)') {
-        $issue = "AppleUsbMi08Mi09FailedStart"
-    }
-    elseif ($Line -match 'APPLE_USB_REBOOT_REQUIRED=True|System reboot is needed to complete configuration operations|exitCode=3010|Existing Apple USB reboot-required HDR gate is active|skipped because an existing Apple USB reboot-required HDR gate is active') {
-        $issue = "AppleUsbRestartRequiresReboot"
-    }
-    elseif ($Line -match 'Apple USB interface repair finished with unresolved failed interfaces') {
-        $issue = "AppleUsbReferenceModeStillFailedAfterRestart"
-    }
-    elseif ($Line -match 'HDR state request was not sent because Windows reports HighDynamicRangeSupported=False') {
-        $issue = "HdrPacketBlockedBeforeSend"
-    }
-
-    if ($stage) {
-        Set-ObserverStage -Stage $stage -Message $message
-    }
-
-    if ($issue) {
-        Add-Issue -Issue $issue
-        Write-ObserverEvent -Kind "issue" -Stage $script:lastStage -Message $issue -Data @{
-            Source = $Source
-            Line = $Line
+function Get-ObserverSnapshot {
+    $task = Get-TaskState
+    $connection = Get-StudioDisplayConnectionSnapshot
+    [ordered]@{
+        # Asking for the mutex holds it for a moment, so it is left alone while the task answers the question.
+        RepairRunning = $task.State -eq "Running" -or (Test-StudioDisplayMutexHeld -Name "StudioDisplayXdrTargetRefresh")
+        Task = $task
+        Controller = [ordered]@{
+            Manager = Test-StudioDisplayMutexHeld -Name "StudioDisplayManager"
+            SystemBrightnessMirror = Test-StudioDisplayWorker -Name "SystemBrightnessMirror"
+            BrightnessKeyBridge = Test-StudioDisplayWorker -Name "BrightnessKeyBridge"
         }
-    }
-
-    if ($stage -or $issue) {
-        $script:lastLogWriteAt = Get-Date
+        Connection = [ordered]@{
+            Known = $connection.Known
+            Topology = $connection.Signature
+            MonitorDevicePath = $connection.StudioMonitorDevicePath
+            UsbPresent = $connection.UsbPresent
+        }
+        Resolution = Get-StudioDisplayModeState -Connection $connection
+        # The brightness keys set the SDR white level, so it says nothing about a repair.
+        Hdr = Get-StudioDisplayColorState -Connection $connection | Select-Object -Property * -ExcludeProperty SdrWhiteNits
+        AppleUsb = Get-AppleUsbSnapshot
     }
 }
 
 function Write-Snapshot {
-    $task = Get-TaskState
-    $user = Get-UserActivityState
-    $manager = Get-ManagedPidState -FileName "StudioDisplayManager.pid"
-    $mirror = Get-ManagedPidState -FileName "SystemBrightnessMirror.pid"
-    $bridge = Get-ManagedPidState -FileName "BrightnessKeyBridge.pid"
-    $resolution = Get-ResolutionSnapshot
-    $hdr = Get-HdrSnapshot
-    $usb = Get-AppleUsbSnapshot
+    param([Parameter(Mandatory = $true)][string]$Message)
 
-    if ($task.State -match 'Running') {
-        $script:sawTaskRunning = $true
-    }
+    $state.Snapshot.User = Get-UserActivityState
+    Write-ObserverEvent -Kind "snapshot" -Message $Message -Data $state.Snapshot
+}
 
-    if ($resolution -and $resolution.Desktop5KButModeTableLow) {
-        Add-Issue -Issue "Desktop5KButModeTableDegraded"
+function Add-SnapshotIssue {
+    $hdr = $state.Snapshot.Hdr
+    $modeTableDegraded = $state.Snapshot.Resolution.HasCurrent5K -and -not $state.Snapshot.Resolution.Has5K60Enumerated
+    if ($modeTableDegraded) { Add-Issue "Desktop5KButModeTableDegraded" }
+    if ($hdr.WcgActive -and -not $hdr.HdrActive) { Add-Issue "WcgIsNotHdr" }
+    if ($hdr.HdrUnsupported) { Add-Issue "HdrCapabilityGateClosed" }
+    # These two interfaces may fail without harm as long as 5K60 and HDR work.
+    if (($state.Snapshot.AppleUsb.Failed.InstanceId -match 'MI_0[89]') -and ($modeTableDegraded -or ($hdr.Known -and -not $hdr.HdrActive))) {
+        Add-Issue "AppleUsbMi08Mi09FailedStart"
     }
-    if ($hdr -and $hdr.WcgActive -and -not $hdr.HdrActive) {
-        Add-Issue -Issue "WcgIsNotHdr"
-    }
-    if ($hdr -and $hdr.HdrUnsupported) {
-        Add-Issue -Issue "HdrCapabilityGateClosed"
-    }
-    if ($usb -and $usb.QueryOk -and $usb.FailedMi08Mi09Count -gt 0 -and (
-            ($hdr.Known -and -not $hdr.HdrActive) -or
-            ($resolution -and -not $resolution.FiveK60Enumerated)
-        )) {
-        Add-Issue -Issue "AppleUsbMi08Mi09FailedStart"
-    }
+}
 
-    $sensitiveStage = [bool]($script:lastStage -match 'Topology|Refresh|Router|Hdr|AppleUsb|BootCamp')
-    if ($task.State -match 'Running' -and $sensitiveStage -and $user.UserActiveLikely) {
-        $now = Get-Date
-        if (($now - $script:lastUserOverlapAt).TotalSeconds -ge 15) {
-            $script:lastUserOverlapAt = $now
-            $script:userOverlapCount++
-            Write-ObserverEvent -Kind "user-overlap" -Stage $script:lastStage -Message "User input overlapped a sensitive display repair stage. This is correlation only, not proof of cause." -Data $user
+# One look at the logs and at the PC. Writes down what is new.
+function Update-ObserverState {
+    param([Parameter(Mandatory = $true)][DateTime]$Now)
+
+    # The tray and its workers write to the shared log all the time. Of its lines only a new decision prolongs the
+    # watch: a repair can follow it, and the tray starts no second observer.
+    $decision = $state.Decision
+    foreach ($line in Read-NewLogLine -Path $sharedLog) { Register-LogLine -Line $line -Source "SystemBrightnessMirror.log" }
+    if ($state.Decision -ne $decision) { $state.ActiveAt = $Now }
+
+    foreach ($log in Get-RepairLog) {
+        if ($log.Length -eq $state.Offsets[$log.FullName]) { continue }
+        foreach ($line in Read-NewLogLine -Path $log.FullName) {
+            $state.ActiveAt = $Now
+            $state.ProgressAt = $Now
+            Register-LogLine -Line $line -Source $log.Name
         }
     }
 
-    $latestLogAge = ((Get-Date) - $script:lastLogWriteAt).TotalSeconds
-    if ($task.State -match 'Running' -and $latestLogAge -gt 90) {
-        $now = Get-Date
-        if (($now - $script:lastStallEventAt).TotalSeconds -ge 60) {
-            $script:lastStallEventAt = $now
-            Write-ObserverEvent -Kind "stall" -Stage $script:lastStage -Message "Task is still running, but no relevant log progress was observed for more than 90 seconds." -Data @{
-                LastRelevantLogAgeSeconds = [math]::Round($latestLogAge, 1)
-                User = $user
+    $before = $state.Snapshot
+    $snapshot = Get-ObserverSnapshot
+    $changed = @($snapshot.Keys | Where-Object {
+        (ConvertTo-Json $snapshot[$_] -Depth 4 -Compress) -ne (ConvertTo-Json $before[$_] -Depth 4 -Compress)
+    })
+    $state.Snapshot = $snapshot
+    if ($changed) {
+        $state.ActiveAt = $Now
+        Write-Snapshot -Message $(if ($before.Count) { "changed: $($changed -join ', ')" } else { "first" })
+        Add-SnapshotIssue
+    }
+
+    if ($snapshot.RepairRunning) {
+        $state.ActiveAt = $Now
+        $state.SawRepairRunning = $true
+        if (-not $before.RepairRunning) { $state.ProgressAt = $Now }
+        if (($Now - $state.ProgressAt).TotalSeconds -ge $silentRepairSeconds) {
+            $state.ProgressAt = $Now
+            Write-ObserverEvent -Kind "stall" -Message "The repair is still running but has written nothing for $silentRepairSeconds seconds."
+        }
+        if ($state.Stage -match 'Topology|Refresh|Router|Hdr|AppleUsb|BootCamp' -and ($Now - $state.OverlapAt).TotalSeconds -ge 15) {
+            $user = Get-UserActivityState
+            if ($user.UserActiveLikely) {
+                $state.OverlapAt = $Now
+                $state.OverlapCount++
+                Write-ObserverEvent -Kind "user-overlap" -Message "User input overlapped a sensitive display repair stage. This is correlation only, not proof of cause." -Data $user
             }
         }
     }
+}
 
-    Write-ObserverEvent -Kind "snapshot" -Stage $script:lastStage -Message "periodic state" -Data @{
-        Task = $task
-        Controller = @{
-            Manager = $manager
-            SystemBrightnessMirror = $mirror
-            BrightnessKeyBridge = $bridge
-        }
-        Resolution = $resolution
-        Hdr = $hdr
-        AppleUsb = $usb
-        User = $user
-        LatestIssue = $script:latestIssue
+# Returns why the watch ends, or nothing while it goes on.
+function Invoke-ObserverPass {
+    param([Parameter(Mandatory = $true)][DateTime]$Now)
+
+    try { Update-ObserverState -Now $Now }
+    catch {
+        $state.ActiveAt = $Now # Nobody knows whether a repair is running.
+        Write-ObserverEvent -Kind "error" -Message $_.Exception.Message
     }
 
-    $script:lastTaskState = $task.State
-    return $task
+    if (($Now - $state.StartedAt).TotalMinutes -ge $DurationMinutes) { return "time-limit" }
+    if ($ExitAfterTaskCompletes -and ($Now - $state.ActiveAt).TotalSeconds -ge $quietSeconds) { return "quiet" }
 }
 
 function Write-FinalSummary {
-    param([string]$Reason)
+    param([Parameter(Mandatory = $true)][string]$Reason)
 
-    $task = Get-TaskState
-    $resolution = Get-ResolutionSnapshot
-    $hdr = Get-HdrSnapshot
-    $usb = Get-AppleUsbSnapshot
-    $manager = Get-ManagedPidState -FileName "StudioDisplayManager.pid"
-    $mirror = Get-ManagedPidState -FileName "SystemBrightnessMirror.pid"
-    $bridge = Get-ManagedPidState -FileName "BrightnessKeyBridge.pid"
-
-    $knownConclusion = "A hot-plug chain is actionable only after separating the gates: 5K60 mode-table recovery, HDR capability support, active HDR state, brightness HID readback, and VID_05AC&PID_1116 MI_08/MI_09 Apple USB control-interface health. MI_08/MI_09 failures are correlation evidence only when HDR/5K gates are still failing; they are not fatal after code=0."
-    $possibleUserOverlap = [bool]($script:userOverlapCount -gt 0)
+    Write-Snapshot -Message "last"
     $summary = [ordered]@{
-        Version = 1
+        Version = 2
+        StartedAt = $state.StartedAt.ToString("o")
         FinishedAt = (Get-Date).ToString("o")
         Reason = $Reason
         RunLabel = $RunLabel
-        InstallRoot = $installRoot
+        InstallRoot = $InstallRoot
         Jsonl = $jsonlPath
-        CompletionQuietSeconds = $CompletionQuietSeconds
-        LastStage = $script:lastStage
-        SawTaskRunning = $script:sawTaskRunning
-        Task = $task
-        Resolution = $resolution
-        Hdr = $hdr
-        AppleUsb = $usb
-        Controller = @{
-            Manager = $manager
-            SystemBrightnessMirror = $mirror
-            BrightnessKeyBridge = $bridge
-        }
-        IssueCounts = $script:issueCounts
-        UserActivityOverlapCount = $script:userOverlapCount
-        PossibleUserInteractionOverlap = $possibleUserOverlap
-        UserInteractionCausality = if ($possibleUserOverlap) {
-            "User input overlapped one or more sensitive repair stages. Treat as a correlation signal only; the observer cannot prove it caused the failure."
-        }
-        else {
-            "No user input overlap was observed during sampled sensitive repair stages."
-        }
-        KnownConclusion = $knownConclusion
-        SuggestedAutomationImprovements = @(
-            "Keep the observer passive: record stage, gate, and user-idle evidence without changing display state.",
-            "Treat desktop 5K with a 1080p/low enumerated mode table as degraded until 5K60 is enumerated.",
-            "Treat WCG as not HDR; never record WCG as code=0.",
-            "When Boot Camp-style MS_0001 is ready but HighDynamicRangeSupported=False, classify the active failure as an HDR capability gate, not brightness conflict.",
-            "If pnputil returns 3010 while restarting the Apple USB composite/upstream parent, classify the round as reboot-required and skip HDR identity rollback until reboot/resume/full re-enumeration.",
-            "If MI_08/MI_09 remain CM_PROB_FAILED_START while HDR is still inactive/unsupported, back off repeated HDR packets and record the USB/reference-mode gate for the next reconnect.",
-            "If MI_08/MI_09 remain failed but 5K60, HDR active, and brightness HID all validate, record them as non-fatal diagnostics instead of blocking code=0.",
-            "If current desktop is 5K but 5K60 is absent from the enumerated mode table, classify the round as a mode-table/link failure before blaming HDR.",
-            "Only suspect user interference when input overlaps topology, USB4 router, Apple USB/HID, or HDR stages; never assert causality from input alone."
-        )
+        LastStage = $state.Stage
+        LastDecision = $state.Decision
+        SawRepairRunning = $state.SawRepairRunning
+        IssueCounts = $state.IssueCounts
+        UserActivityOverlapCount = $state.OverlapCount
+    }
+    foreach ($part in $state.Snapshot.Keys) { $summary[$part] = $state.Snapshot[$part] }
+    $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $summaryPath -Encoding utf8
+    Write-ObserverEvent -Kind "observer" -Message "Observer ended: $Reason." -Data @{ SummaryPath = $summaryPath }
+}
+
+New-Item -ItemType Directory -Force -Path $reportsRoot | Out-Null
+Initialize-ObserverSingleton
+Set-Content -LiteralPath $pidPath -Value $PID -Encoding ascii
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static class StudioDisplayObserverNative
+{
+    private const uint PresentOfEnumerator = 0x101; // CM_GETIDLIST_FILTER_PRESENT | FILTER_ENUMERATOR
+    private const uint HasProblem = 0x400; // DN_HAS_PROBLEM
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInputInfo { public uint Size; public uint Time; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LastInputInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+    [DllImport("cfgmgr32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern uint CM_Get_Device_ID_List_SizeW(out uint length, string filter, uint flags);
+
+    [DllImport("cfgmgr32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern uint CM_Get_Device_ID_ListW(string filter, [Out] char[] buffer, uint length, uint flags);
+
+    [DllImport("cfgmgr32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern uint CM_Locate_DevNodeW(out uint node, string id, uint flags);
+
+    [DllImport("cfgmgr32.dll", ExactSpelling = true)]
+    private static extern uint CM_Get_DevNode_Status(out uint status, out uint problem, uint node, uint flags);
+
+    public static uint GetLastInputTick()
+    {
+        LastInputInfo info = new LastInputInfo { Size = (uint)Marshal.SizeOf(typeof(LastInputInfo)) };
+        GetLastInputInfo(ref info);
+        return info.Time;
     }
 
-    $summary | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $summaryPath -Encoding ascii -ErrorAction SilentlyContinue
-    Write-ObserverEvent -Kind "observer" -Stage $script:lastStage -Message "summary written" -Data @{ SummaryPath = $summaryPath }
+    public static uint GetForegroundProcessId()
+    {
+        uint id;
+        GetWindowThreadProcessId(GetForegroundWindow(), out id);
+        return id;
+    }
+
+    // Returns the present USB and HID devices of this vendor and product with their problem codes, 0 for none. This
+    // takes 1 ms. The leanest WMI query takes 56 ms, and Get-PnpDevice, which reads every device, over a second.
+    public static Dictionary<string, uint> GetDeviceProblems(string product)
+    {
+        Dictionary<string, uint> problems = new Dictionary<string, uint>();
+        foreach (string enumerator in new[] { "USB", "HID" })
+        {
+            uint length;
+            uint result = CM_Get_Device_ID_List_SizeW(out length, enumerator, PresentOfEnumerator);
+            char[] buffer = new char[length + 4096]; // Devices can arrive between the two calls.
+            if (result == 0) result = CM_Get_Device_ID_ListW(enumerator, buffer, (uint)buffer.Length, PresentOfEnumerator);
+            if (result != 0) throw new InvalidOperationException("Windows did not list the " + enumerator + " devices: " + result);
+
+            foreach (string id in new string(buffer).Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                uint node, status, problem;
+                if (!id.StartsWith(enumerator + "\\" + product, StringComparison.OrdinalIgnoreCase)) continue;
+                if (CM_Locate_DevNodeW(out node, id, 0) != 0 || CM_Get_DevNode_Status(out status, out problem, node, 0) != 0) continue;
+                problems[id] = (status & HasProblem) != 0 ? problem : 0;
+            }
+        }
+        return problems;
+    }
 }
+'@
 
-Initialize-LogOffset -Path (Join-Path $reportsRoot "StudioDisplayAutoRepairTask.log")
-Initialize-LogOffset -Path (Join-Path $installRoot "SystemBrightnessMirror.log")
-Initialize-LogOffset -Path (Join-Path $installRoot "BrightnessKeyBridge.log")
-$initialIntegrated = Get-LatestLogPath -Pattern "StudioDisplayAutoIntegratedRepair-*.log"
-$initialLink = Get-LatestLogPath -Pattern "StudioDisplayXdrLinkRefresh-*.log"
-if ($initialIntegrated) { Initialize-LogOffset -Path $initialIntegrated }
-if ($initialLink) { Initialize-LogOffset -Path $initialLink }
-
-Write-ObserverEvent -Kind "observer" -Stage "observer-started" -Message "Passive hot-plug observer started. It will not run repairs or modify display state." -Data @{
-    InstallRoot = $installRoot
-    Jsonl = $jsonlPath
-    Summary = $summaryPath
+$state = New-ObserverState -Now (Get-Date)
+# Only what is written from now on counts.
+$state.Offsets[$sharedLog] = (Get-Item -LiteralPath $sharedLog -ErrorAction SilentlyContinue).Length
+foreach ($log in Get-RepairLog) { $state.Offsets[$log.FullName] = $log.Length }
+Write-ObserverEvent -Kind "observer" -Message "Passive hot-plug observer started. It will not run repairs or modify display state." -Data ([ordered]@{
+    RunLabel = $RunLabel
+    InstallRoot = $InstallRoot
     DurationMinutes = $DurationMinutes
     PollSeconds = $PollSeconds
-}
+    QuietSeconds = if ($ExitAfterTaskCompletes) { $quietSeconds } else { $null }
+})
 
-$deadline = (Get-Date).AddMinutes($DurationMinutes)
-$completedAfterRunning = $false
-$completedAfterQuiet = $false
-$taskLeftRunningAt = [DateTime]::MinValue
-
+$reason = "stopped"
 try {
-    while ((Get-Date) -lt $deadline) {
-        $staticLogs = @(
-            (Join-Path $reportsRoot "StudioDisplayAutoRepairTask.log"),
-            (Join-Path $installRoot "SystemBrightnessMirror.log"),
-            (Join-Path $installRoot "BrightnessKeyBridge.log")
-        )
-        $dynamicLogs = @(
-            (Get-LatestLogPath -Pattern "StudioDisplayAutoIntegratedRepair-*.log"),
-            (Get-LatestLogPath -Pattern "StudioDisplayXdrLinkRefresh-*.log")
-        ) | Where-Object { $_ }
-
-        $allLogs = @($staticLogs + $dynamicLogs) | Select-Object -Unique
-        foreach ($logPath in $allLogs) {
-            foreach ($line in (Read-NewLogLines -Path $logPath)) {
-                Classify-LogLine -Line $line -Source ([System.IO.Path]::GetFileName($logPath))
-            }
+    while ($true) {
+        $end = Invoke-ObserverPass -Now (Get-Date)
+        if ($end) {
+            $reason = $end
+            break
         }
-
-        if (((Get-Date) - $script:lastSnapshotAt).TotalSeconds -ge 10) {
-            $script:lastSnapshotAt = Get-Date
-            $task = Write-Snapshot
-            if ($ExitAfterTaskCompletes -and $script:sawTaskRunning -and $task.State -notmatch 'Running') {
-                if (-not $completedAfterRunning) {
-                    $completedAfterRunning = $true
-                    $taskLeftRunningAt = Get-Date
-                    Write-ObserverEvent -Kind "complete" -Stage $script:lastStage -Message "Observed task leave Running state; waiting for repair logs to become quiet before writing summary." -Data $task
-                }
-
-                $now = Get-Date
-                $latestActivityAt = $script:lastAnyLogReadAt
-                if ($script:lastLogWriteAt -gt $latestActivityAt) {
-                    $latestActivityAt = $script:lastLogWriteAt
-                }
-                if ($taskLeftRunningAt -gt $latestActivityAt) {
-                    $latestActivityAt = $taskLeftRunningAt
-                }
-
-                $quietSeconds = ($now - $latestActivityAt).TotalSeconds
-                $repairProcessRunning = Test-StudioDisplayRepairProcessRunning
-                if ($quietSeconds -ge $CompletionQuietSeconds -and -not $repairProcessRunning) {
-                    $completedAfterQuiet = $true
-                    Write-ObserverEvent -Kind "complete" -Stage $script:lastStage -Message "Observed task complete and repair logs quiet for $([int]$quietSeconds)s." -Data @{
-                        Task = $task
-                        QuietSeconds = [math]::Round($quietSeconds, 1)
-                        CompletionQuietSeconds = $CompletionQuietSeconds
-                    }
-                    break
-                }
-            }
-        }
-
         Start-Sleep -Seconds $PollSeconds
     }
 }
 finally {
-    $finishReason = if ($completedAfterQuiet) {
-        "task-completed-after-log-quiescence"
-    }
-    elseif ($completedAfterRunning) {
-        "task-completed-but-log-quiescence-timeout"
-    }
-    else {
-        "timeout-or-stopped"
-    }
-    Write-FinalSummary -Reason $finishReason
+    Write-FinalSummary -Reason $reason
+    Remove-StudioDisplayOldReport -Root $InstallRoot
     Remove-Item -LiteralPath $pidPath -Force -ErrorAction SilentlyContinue
 }

@@ -1,103 +1,67 @@
 [CmdletBinding()]
 param(
     [switch]$EnableLogging,
-    [switch]$VerboseConsumerLog,
     [switch]$CaptureF1F2BrightnessKeys,
     [switch]$SelfTestUp,
     [switch]$SelfTestDown,
-    [ValidateRange(1,100)]
-    [int]$StepPercent = 5
+    [ValidateRange(0,100)]
+    [int]$StepPercent # 0: as the user has set it in the panel
 )
 
 $ErrorActionPreference = "Stop"
 
 $bridgeRoot = $PSScriptRoot
 $pidFile = Join-Path $bridgeRoot "BrightnessKeyBridge.pid"
-$logPath = Join-Path $bridgeRoot "BrightnessKeyBridge.log"
+$logPath = Join-Path $bridgeRoot "SystemBrightnessMirror.log" # The one log that the tray opens for the user.
 $mutexName = "StudioDisplayBrightnessKeyBridge"
 $coordinationRoot = Join-Path $env:LOCALAPPDATA "StudioDisplayTools\Shared"
 $suppressionFile = Join-Path $coordinationRoot "BrightnessKeySuppression.txt"
-$hidHelperPath = Join-Path $bridgeRoot "StudioDisplayHid.ps1"
+$xdrOwnsKeys = $false
 
 Add-Type -AssemblyName System.Windows.Forms
-. $hidHelperPath
+. (Join-Path $bridgeRoot "StudioDisplayState.ps1")
+. (Join-Path $bridgeRoot "StudioDisplaySettings.ps1")
+. (Join-Path $bridgeRoot "StudioDisplayHid.ps1")
 
 function Write-BridgeLog {
     param([string]$Message)
 
-    if (-not $EnableLogging) {
-        return
-    }
-
-    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss.fff"
-    Add-Content -LiteralPath $logPath -Value "$timestamp $Message"
+    if ($EnableLogging) { Add-StudioDisplayLogLine -Path $logPath -Line "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff') $Message" }
 }
 
-function Sync-ManagedPidFile {
-    try {
-        $existingPid = $null
-        if (Test-Path $pidFile) {
-            $existingPid = Get-Content -LiteralPath $pidFile -ErrorAction SilentlyContinue | Select-Object -First 1
+function Invoke-BrightnessKey {
+    param([bool]$Increase, [bool]$WindowsActsToo)
+
+    if ($WindowsActsToo) {
+        # Windows applies this key to a lit built-in panel, and then it is not meant for the XDR.
+        $script:xdrOwnsKeys = Test-StudioDisplayOwnsBrightnessKeys -Previous $script:xdrOwnsKeys
+        if (-not $script:xdrOwnsKeys) {
+            return
         }
 
-        if ([string]$existingPid -ne [string]$PID) {
-            Set-Content -LiteralPath $pidFile -Value $PID -Encoding ascii -ErrorAction Stop
-            Write-BridgeLog "Brightness key bridge refreshed managed pid file with PID=$PID."
+        # Windows also moves the level of a dark panel. Tell the mirror that this press is taken.
+        if (-not (Test-Path $coordinationRoot)) {
+            New-Item -ItemType Directory -Force -Path $coordinationRoot | Out-Null
         }
-    }
-    catch {
-        Write-BridgeLog "Brightness key bridge could not refresh managed pid file: $($_.Exception.Message)"
-    }
-}
-
-function Get-ClampedPercent {
-    param([int]$Value)
-
-    if ($Value -lt 0) { return 0 }
-    if ($Value -gt 100) { return 100 }
-    return $Value
-}
-
-function Apply-BrightnessStep {
-    param([bool]$Increase)
-
-    $hdrBrightness = Get-StudioDisplayHdrSdrBrightness
-    $current = if ($null -ne $hdrBrightness) {
-        [int]$hdrBrightness.Percent
-    } else {
-        Get-StudioDisplayBrightnessPercent
-    }
-    $target = if ($Increase) {
-        Get-ClampedPercent ($current + $StepPercent)
-    } else {
-        Get-ClampedPercent ($current - $StepPercent)
+        # The mirror may be reading the file right now. Sharing it and writing the same length over the old line
+        # never costs a press and never shows half a line.
+        $line = "{0}|{1,-4}" -f [DateTime]::UtcNow.ToString("o"), $(if ($Increase) { "up" } else { "down" })
+        $bytes = [Text.Encoding]::ASCII.GetBytes($line)
+        $stream = New-Object IO.FileStream($suppressionFile, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write, [IO.FileShare]"ReadWrite, Delete")
+        try { $stream.Write($bytes, 0, $bytes.Length) }
+        finally { $stream.Dispose() }
     }
 
-    if ($target -eq $current) {
-        return
+    $percent = if ($StepPercent) { $StepPercent } else { Get-StudioDisplayKeyStep -Root $bridgeRoot }
+    $step = Step-StudioDisplayBrightness -Change $(if ($Increase) { $percent } else { -$percent })
+    if ($step.To -ne $step.From) {
+        Write-BridgeLog "Applied $($step.Control) brightness step: $($step.From)% -> $($step.To)%."
     }
-
-    if (-not (Test-Path $coordinationRoot)) {
-        New-Item -ItemType Directory -Force -Path $coordinationRoot | Out-Null
-    }
-
-    $direction = if ($Increase) { "up" } else { "down" }
-    $stamp = [DateTime]::UtcNow.ToString("o")
-    Set-Content -LiteralPath $suppressionFile -Value "$stamp|$direction" -Encoding ascii
-    if ($null -ne $hdrBrightness) {
-        Set-StudioDisplayHdrSdrBrightness -Percent $target
-        Write-BridgeLog ("Applied HDR SDR content brightness step {0}%: {1}% -> {2}%." -f $StepPercent, $current, $target)
-        return
-    }
-
-    Set-StudioDisplayBrightnessPercent -Percent $target
-    Write-BridgeLog ("Applied fixed brightness step {0}%: {1}% -> {2}%." -f $StepPercent, $current, $target)
 }
 
 $typeDefinition = @"
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -123,30 +87,29 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
     private const ushort VK_F15 = 0x7E;
 
     private readonly Dictionary<IntPtr, IntPtr> preparsedDataCache = new Dictionary<IntPtr, IntPtr>();
-    private readonly Action<bool> onBrightnessUsage;
-    private readonly string logPath;
-    private readonly bool loggingEnabled;
-    private readonly bool verboseConsumerLog;
+    private readonly Action<bool, bool> onBrightnessUsage; // increase, Windows acts on the key too
+    private readonly Action<string> log;
     private readonly bool captureF1F2BrightnessKeys;
 
     private bool consumerIncreaseActive = false;
     private bool consumerDecreaseActive = false;
+    private bool pressSeen = false;
+    private bool lastPressIncreases = false;
+    private int lastPressTime = 0;
     private bool keyboardF1Active = false;
     private bool keyboardF2Active = false;
     private bool keyboardF14Active = false;
     private bool keyboardF15Active = false;
 
-    public BrightnessKeyBridge(Action<bool> onBrightnessUsage, string logPath, bool loggingEnabled, bool verboseConsumerLog, bool captureF1F2BrightnessKeys)
+    public BrightnessKeyBridge(Action<bool, bool> onBrightnessUsage, Action<string> log, bool captureF1F2BrightnessKeys)
     {
         this.onBrightnessUsage = onBrightnessUsage;
-        this.logPath = logPath;
-        this.loggingEnabled = loggingEnabled;
-        this.verboseConsumerLog = verboseConsumerLog;
+        this.log = log;
         this.captureF1F2BrightnessKeys = captureF1F2BrightnessKeys;
 
         CreateHandle(new CreateParams());
         RegisterRawInput();
-        Log("Brightness key bridge started.");
+        log("Brightness key bridge started.");
     }
 
     public void Dispose()
@@ -177,7 +140,7 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
             }
             catch (Exception ex)
             {
-                Log("Raw input processing error: " + ex.Message);
+                log("Raw input processing error: " + ex.Message);
             }
         }
 
@@ -278,7 +241,7 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
                 bool sawBrightnessUsage = false;
                 for (int usageIndex = 0; usageIndex < usageLength; usageIndex++)
                 {
-                    if (HandleConsumerUsage(usages[usageIndex]))
+                    if (HandleConsumerUsage(usages[usageIndex], GetMessageTime()))
                     {
                         sawBrightnessUsage = true;
                     }
@@ -328,21 +291,16 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
         return buffer;
     }
 
-    private bool HandleConsumerUsage(ushort usage)
+    // Time is that of the message, not of now, because presses wait here while the display takes the last one.
+    private bool HandleConsumerUsage(ushort usage, int time)
     {
-        if (verboseConsumerLog)
-        {
-            Log("Consumer usage 0x" + usage.ToString("X4"));
-        }
-
         if (usage == USAGE_BRIGHTNESS_INCREMENT)
         {
             consumerDecreaseActive = false;
             if (!consumerIncreaseActive)
             {
                 consumerIncreaseActive = true;
-                onBrightnessUsage(true);
-                Log("Brightness increment key recognized.");
+                HandleConsumerPress(true, time);
             }
             return true;
         }
@@ -353,13 +311,31 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
             if (!consumerDecreaseActive)
             {
                 consumerDecreaseActive = true;
-                onBrightnessUsage(false);
-                Log("Brightness decrement key recognized.");
+                HandleConsumerPress(false, time);
             }
             return true;
         }
 
         return false;
+    }
+
+    private void HandleConsumerPress(bool increase, int time)
+    {
+        string key = increase ? "Brightness increment key" : "Brightness decrement key";
+        int gap = unchecked(time - lastPressTime);
+        bool again = pressSeen && increase == lastPressIncreases && gap >= 0 && gap < 50;
+        pressSeen = true;
+        lastPressIncreases = increase;
+        lastPressTime = time;
+        // A keyboard can report one press twice, for which Windows moves the panel once. No finger is that fast.
+        if (again)
+        {
+            log(key + " ignored " + gap + " ms after the same one.");
+            return;
+        }
+
+        onBrightnessUsage(increase, true);
+        log(key + " recognized.");
     }
 
     private void ReleaseConsumerBrightnessKeys()
@@ -371,11 +347,6 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
     private void HandleKeyboardUsage(RAWKEYBOARD keyboard)
     {
         bool isKeyUp = (keyboard.Flags & RI_KEY_BREAK) == RI_KEY_BREAK;
-        if (verboseConsumerLog)
-        {
-            Log("Keyboard raw input VKey=0x" + keyboard.VKey.ToString("X4") + " MakeCode=0x" + keyboard.MakeCode.ToString("X4") + " Flags=0x" + keyboard.Flags.ToString("X4") + " Message=0x" + keyboard.Message.ToString("X4"));
-        }
-
         if (keyboard.VKey == VK_F14)
         {
             if (isKeyUp)
@@ -387,8 +358,8 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
             if (!keyboardF14Active)
             {
                 keyboardF14Active = true;
-                onBrightnessUsage(false);
-                Log("Brightness decrement key recognized from keyboard F14.");
+                onBrightnessUsage(false, false);
+                log("Brightness decrement key recognized from keyboard F14.");
             }
             return;
         }
@@ -404,8 +375,8 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
             if (!keyboardF15Active)
             {
                 keyboardF15Active = true;
-                onBrightnessUsage(true);
-                Log("Brightness increment key recognized from keyboard F15.");
+                onBrightnessUsage(true, false);
+                log("Brightness increment key recognized from keyboard F15.");
             }
             return;
         }
@@ -426,8 +397,8 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
             if (!keyboardF1Active)
             {
                 keyboardF1Active = true;
-                onBrightnessUsage(false);
-                Log("Brightness decrement key recognized from keyboard F1.");
+                onBrightnessUsage(false, false);
+                log("Brightness decrement key recognized from keyboard F1.");
             }
             return;
         }
@@ -443,22 +414,12 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
             if (!keyboardF2Active)
             {
                 keyboardF2Active = true;
-                onBrightnessUsage(true);
-                Log("Brightness increment key recognized from keyboard F2.");
+                onBrightnessUsage(true, false);
+                log("Brightness increment key recognized from keyboard F2.");
             }
         }
     }
 
-    private void Log(string message)
-    {
-        if (!loggingEnabled)
-        {
-            return;
-        }
-
-        string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + message + Environment.NewLine;
-        File.AppendAllText(logPath, line);
-    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RAWINPUTDEVICE
@@ -495,6 +456,9 @@ public sealed class BrightnessKeyBridge : NativeWindow, IDisposable
         HidP_Output = 1,
         HidP_Feature = 2
     }
+
+    [DllImport("user32.dll")]
+    private static extern int GetMessageTime();
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterRawInputDevices(
@@ -534,7 +498,7 @@ Add-Type -TypeDefinition $typeDefinition -ReferencedAssemblies @("System.Windows
 Initialize-StudioDisplayHdrSdrNative
 
 if ($SelfTestUp -or $SelfTestDown) {
-    Apply-BrightnessStep -Increase:$SelfTestUp
+    Invoke-BrightnessKey -Increase $SelfTestUp.IsPresent -WindowsActsToo $false
     exit 0
 }
 
@@ -546,32 +510,25 @@ if (-not $createdNew) {
 }
 
 Set-Content -LiteralPath $pidFile -Value $PID -Encoding ascii
+$null = Get-StudioDisplayKeyStep -Root $bridgeRoot # The first time takes longer than a key should wait.
 
 try {
-    $callback = [System.Action[bool]]{
-        param($increase)
+    $callback = [System.Action[bool, bool]]{
+        param($increase, $windowsActsToo)
         try {
-            Apply-BrightnessStep -Increase:$increase
+            Invoke-BrightnessKey -Increase $increase -WindowsActsToo $windowsActsToo
         }
         catch {
             Write-BridgeLog ("Brightness step error: " + $_.Exception.Message)
         }
     }
 
-    $pidRefreshTimer = New-Object System.Windows.Forms.Timer
-    $pidRefreshTimer.Interval = 5000
-    $pidRefreshTimer.add_Tick({ Sync-ManagedPidFile })
-    $pidRefreshTimer.Start()
-
-    $bridge = New-Object BrightnessKeyBridge($callback, $logPath, $EnableLogging.IsPresent, $VerboseConsumerLog.IsPresent, $CaptureF1F2BrightnessKeys.IsPresent)
+    $writeLog = [System.Action[string]]{ param($message) Write-BridgeLog $message }
+    $bridge = New-Object BrightnessKeyBridge($callback, $writeLog, $CaptureF1F2BrightnessKeys.IsPresent)
     try {
         [System.Windows.Forms.Application]::Run()
     }
     finally {
-        if ($pidRefreshTimer) {
-            $pidRefreshTimer.Stop()
-            $pidRefreshTimer.Dispose()
-        }
         $bridge.Dispose()
     }
 }

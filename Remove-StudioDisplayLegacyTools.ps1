@@ -5,6 +5,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+. (Join-Path $PSScriptRoot "StudioDisplayProcess.ps1")
+
 $toolsRoot = Join-Path $env:LOCALAPPDATA "StudioDisplayTools"
 $managerRoot = Join-Path $toolsRoot "StudioDisplayManager"
 $startupRoot = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup"
@@ -80,16 +82,10 @@ function Stop-PidFileProcess {
     }
 
     Assert-UnderPath -Path $PidPath -Root $toolsRoot
-    $pidText = Get-Content -LiteralPath $PidPath -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($pidText -match '^\d+$') {
-        $process = Get-Process -Id ([int]$pidText) -ErrorAction SilentlyContinue
-        if ($process) {
-            Write-Step "Stopping legacy process PID $($process.Id) from $PidPath"
-            if ($Apply) {
-                Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-                Start-Sleep -Milliseconds 500
-            }
-        }
+    $process = Get-StudioDisplayPidFileProcess -Path $PidPath
+    if ($process) {
+        Write-Step "Stopping legacy process PID $($process.Id) from $PidPath"
+        if ($Apply) { Stop-StudioDisplayProcess -Process $process | Out-Null }
     }
 
     if ($Apply) {
@@ -154,6 +150,11 @@ foreach ($directory in $legacyDirectories) {
 
 foreach ($shortcut in $legacyShortcuts) {
     Remove-SafePath -Path $shortcut -Root $startupRoot
+}
+
+$legacyTask = "StudioDisplayHotPlugHdrRecovery"
+if (Get-ScheduledTask -TaskPath '\' -TaskName $legacyTask -ErrorAction SilentlyContinue) {
+    Write-Warning "The scheduled task $legacyTask is still registered with administrator rights. Install-StudioDisplayTools.ps1 removes it."
 }
 
 if ($Apply) {

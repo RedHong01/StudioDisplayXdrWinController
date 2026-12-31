@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><base href="../"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="poster.css"><style>#stage{position:absolute;left:-9999px}</style></head><body><div id="stage"></div>
+<script src="words.js"></script><script src="kit.js"></script><script src="flats.js"></script><script src="motion.js"></script><script src="film.js"></script>
+<script>
+/* each frame of the video against the drawing at the same moment, and the share of coloured edges in a part with ink on paper only */
+const q=new URLSearchParams(location.search);
+window.run=(async()=>{await Promise.all([['100px "P Garamond"','5'],['100px "P Courier"','5'],['600 100px "Noto Serif SC"','外'],['100px "Noto Serif SC"','外']].map(f=>document.fonts.load(...f)));
+ const v=document.createElement('video');v.muted=true;v.src=q.get('f');v.preload='auto';await new Promise((r,n)=>{v.onloadeddata=r;v.onerror=()=>n(new Error('video'))});
+ const W=v.videoWidth,H=v.videoHeight,from=+q.get('from')||0,stage=document.getElementById('stage'),box=q.get('box').split(',').map(Number);stage.innerHTML=(0,eval)(q.get('d'));const el=stage.firstChild,go=motion(el),css=(await loadText('fonts.css')+await loadText('poster.css')).replace(/\/\*[^]*?\*\//g,'');
+ const out=[W+'x'+H+' '+v.duration.toFixed(3)+' s'];const ctx=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;return c.getContext('2d',{willReadFrequently:true})},A=ctx(),B=ctx();let worst=0,tint=0;
+ const colour=(x)=>{const p=x.getImageData(...box).data;let s=0,n=0;for(let i=0;i<p.length;i+=4){const t=(p[i+1]-17)/230;if(t>.1&&t<.9){n++;s+=Math.abs((p[i]-p[i+2])-(-34+37*t))}}return n?s/n:0};
+ for(const n of q.get('n').split(',').map(Number)){await new Promise(r=>{v.onseeked=r;v.currentTime=(n+.5)/30});await new Promise(r=>setTimeout(r,40));A.drawImage(v,0,0);
+  go(from+n*1000/30);const im=new Image();im.src=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(el).replace('>','><style>'+css+'</style>')],{type:'image/svg+xml'}));await im.decode();B.clearRect(0,0,W,H);B.drawImage(im,0,0,W,H);
+  const a=A.getImageData(0,0,W,H).data,b=B.getImageData(0,0,W,H).data;let sum=0,far=0;for(let i=0;i<a.length;i+=4){const d=(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2]))/3;sum+=d;if(d>40)far++}
+  const m=sum/(a.length/4),k=colour(A);worst=Math.max(worst,m);tint=Math.max(tint,k);out.push(n+': '+m.toFixed(2)+' / '+(far/(a.length/4)*100).toFixed(2)+' % / tint '+k.toFixed(1))}
+ out.push('largest mean difference '+worst.toFixed(2)+' of 255; tint of the edges '+tint.toFixed(1)+' (drawing '+colour(B).toFixed(1)+"; the drawing through 4:2:0 without compression "+(()=>{const yuv=to420(B.getImageData(0,0,W,H).data,W,H),f=new VideoFrame(yuv,{format:"I420",codedWidth:W,codedHeight:H,timestamp:0,colorSpace:{primaries:"bt709",transfer:"bt709",matrix:"bt709",fullRange:false}});A.drawImage(f,0,0);f.close();return colour(A).toFixed(1)})()+")");return out.join('\n')})();
+</script></body></html>

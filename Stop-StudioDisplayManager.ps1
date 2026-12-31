@@ -1,129 +1,91 @@
 [CmdletBinding()]
 param()
 
+# Stops the tray and its workers. Exits with 1 when something is still running afterwards.
+
 $ErrorActionPreference = "Stop"
 
-$installRoot = Join-Path $env:LOCALAPPDATA "StudioDisplayTools\StudioDisplayManager"
-$legacyInstallRoot = Join-Path $env:LOCALAPPDATA "StudioDisplayTools\SystemBrightnessMirror"
+. (Join-Path $PSScriptRoot "StudioDisplayProcess.ps1")
+
 $appName = "Studio Display XDR Win Controller"
-$controllerScriptPaths = @(
-    (Join-Path $installRoot "StudioDisplayManager.ps1"),
-    (Join-Path $installRoot "SystemBrightnessMirror.ps1"),
-    (Join-Path $installRoot "BrightnessKeyBridge.ps1"),
-    (Join-Path $installRoot "Watch-StudioDisplayHotplugAutomation.ps1"),
-    (Join-Path $legacyInstallRoot "StudioDisplayManager.ps1"),
-    (Join-Path $legacyInstallRoot "SystemBrightnessMirror.ps1"),
-    (Join-Path $legacyInstallRoot "BrightnessKeyBridge.ps1"),
-    (Join-Path $env:LOCALAPPDATA "StudioDisplayTools\BrightnessKeyBridge\BrightnessKeyBridge.ps1")
-)
-$pidFiles = @(
-    (Join-Path $installRoot "StudioDisplayManager.pid"),
-    (Join-Path $installRoot "SystemBrightnessMirror.pid"),
-    (Join-Path $installRoot "BrightnessKeyBridge.pid"),
+$toolsRoot = Join-Path $env:LOCALAPPDATA "StudioDisplayTools"
+$installRoot = Join-Path $toolsRoot "StudioDisplayManager"
+
+# The tray comes first, because it starts missing workers again.
+$components = @("StudioDisplayManager") + @($StudioDisplayWorkers.Keys)
+$pidFiles = @($components | ForEach-Object { Join-Path $installRoot "$_.pid" }) + @(
     (Join-Path $installRoot "StudioDisplayPassiveHotplugObserver.pid"),
-    (Join-Path $legacyInstallRoot "SystemBrightnessMirrorTray.pid"),
-    (Join-Path $legacyInstallRoot "StudioDisplayManager.pid"),
-    (Join-Path $legacyInstallRoot "SystemBrightnessMirror.pid")
+    (Join-Path $toolsRoot "SystemBrightnessMirror\SystemBrightnessMirrorTray.pid"),
+    (Join-Path $toolsRoot "SystemBrightnessMirror\StudioDisplayManager.pid"),
+    (Join-Path $toolsRoot "SystemBrightnessMirror\SystemBrightnessMirror.pid"),
+    (Join-Path $toolsRoot "BrightnessKeyBridge\BrightnessKeyBridge.pid")
+)
+$scriptPaths = @($components | ForEach-Object { Join-Path $installRoot "$_.ps1" }) + @(
+    (Join-Path $installRoot "Watch-StudioDisplayHotplugAutomation.ps1"),
+    (Join-Path $toolsRoot "SystemBrightnessMirror\StudioDisplayManager.ps1"),
+    (Join-Path $toolsRoot "SystemBrightnessMirror\SystemBrightnessMirror.ps1"),
+    (Join-Path $toolsRoot "SystemBrightnessMirror\BrightnessKeyBridge.ps1"),
+    (Join-Path $toolsRoot "BrightnessKeyBridge\BrightnessKeyBridge.ps1")
 )
 
-function Stop-ManagedProcess {
-    param([string]$PidPath)
-
-    if (-not (Test-Path $PidPath)) {
-        return $false
-    }
-
-    $managedPid = Get-Content -LiteralPath $PidPath -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($managedPid -match '^\d+$') {
-        $process = Get-Process -Id ([int]$managedPid) -ErrorAction SilentlyContinue
-        if ($process) {
-            Stop-Process -Id ([int]$managedPid) -Force -ErrorAction SilentlyContinue
-            $deadline = (Get-Date).AddSeconds(4)
-            do {
-                Start-Sleep -Milliseconds 250
-                $process = Get-Process -Id ([int]$managedPid) -ErrorAction SilentlyContinue
-            } while ($process -and (Get-Date) -lt $deadline)
-
-            if ($process) {
-                Write-Warning "$appName could not stop managed worker PID=$managedPid from $PidPath; leaving the pid file in place so a later restart can still identify it."
-                return $false
-            }
-        }
-    }
-
-    Remove-Item -LiteralPath $PidPath -Force -ErrorAction SilentlyContinue
-    return $true
+function Test-ControllerRunning {
+    $mutexes = @("StudioDisplayManager") + @($StudioDisplayWorkers.Values | ForEach-Object { $_.Mutex })
+    return [bool]($mutexes | Where-Object { Test-StudioDisplayMutexHeld -Name $_ })
 }
 
-function Stop-OrphanStudioDisplayPowerShellProcesses {
-    param([string[]]$ScriptPaths)
-
-    $normalizedScriptPaths = @(
-        $ScriptPaths |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
-            ForEach-Object { $_.ToLowerInvariant() }
-    )
-
-    if (-not $normalizedScriptPaths) {
-        return $false
+# Returns whether anything was found.
+function Stop-ControllerProcesses {
+    $found = $false
+    foreach ($pidFile in $pidFiles) {
+        $process = Get-StudioDisplayPidFileProcess -Path $pidFile
+        if ($process) {
+            $found = $true
+            if (-not (Stop-StudioDisplayProcess -Process $process)) { continue }
+        }
+        Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
     }
 
-    $processes = @()
+    # Workers without a pid file.
     try {
-        $processes = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'pwsh.exe'" -ErrorAction Stop)
+        foreach ($process in @(Get-StudioDisplayScriptProcess -Path $scriptPaths)) {
+            $found = $true
+            Stop-StudioDisplayProcess -Process $process | Out-Null
+        }
     }
     catch {
-        try {
-            $processes = @(Get-WmiObject Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'pwsh.exe'" -ErrorAction Stop)
-        }
-        catch {
-            Write-Warning "$appName could not inspect PowerShell command lines for orphan cleanup: $($_.Exception.Message)"
-            return $false
-        }
+        Write-Warning "$appName could not look for workers without a pid file: $($_.Exception.Message)"
     }
-
-    $stopped = $false
-    foreach ($processInfo in $processes) {
-        if ([int]$processInfo.ProcessId -eq $PID) {
-            continue
-        }
-
-        $commandLine = [string]$processInfo.CommandLine
-        if ([string]::IsNullOrWhiteSpace($commandLine)) {
-            continue
-        }
-
-        $commandLineLower = $commandLine.ToLowerInvariant()
-        $isControllerWorker = [bool]($normalizedScriptPaths | Where-Object { $commandLineLower.Contains($_) } | Select-Object -First 1)
-        if (-not $isControllerWorker) {
-            continue
-        }
-
-        $process = Get-Process -Id ([int]$processInfo.ProcessId) -ErrorAction SilentlyContinue
-        if ($process) {
-            Write-Host "$appName stopping orphaned controller PowerShell worker PID=$($process.Id)."
-            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            Start-Sleep -Milliseconds 500
-            $stopped = $true
-        }
-    }
-
-    return $stopped
+    return $found
 }
 
-$stoppedAny = $false
-foreach ($pidFile in $pidFiles) {
-    if (Stop-ManagedProcess -PidPath $pidFile) {
-        $stoppedAny = $true
+$wasRunning = Test-ControllerRunning
+if (Stop-ControllerProcesses) { $wasRunning = $true }
+
+if ((Test-ControllerRunning) -and -not (Test-IsAdministrator)) {
+    Write-Host "$appName runs with administrator rights. Windows asks for approval to stop it."
+    try { (Start-StudioDisplayScript -Path $PSCommandPath -Elevated).WaitForExit() }
+    catch { Write-Warning "$appName was not stopped: $($_.Exception.Message)" }
+}
+
+if (Test-ControllerRunning) {
+    Write-Warning "$appName is still running. Stopping it needs administrator rights."
+    exit 1
+}
+
+# While only the XDR is lit, the brightness mirror may keep the dark built-in panel off its own level.
+$hidHelper = Join-Path $installRoot "StudioDisplayHid.ps1"
+if (Test-Path -LiteralPath $hidHelper) {
+    try {
+        . $hidHelper
+        if (Get-Command Restore-InternalPanelBrightness -ErrorAction SilentlyContinue) {
+            Restore-InternalPanelBrightness | Out-Null
+        }
+    }
+    catch {
+        Write-Warning "$appName could not put the built-in panel back to its own brightness: $($_.Exception.Message)"
     }
 }
 
-if (Stop-OrphanStudioDisplayPowerShellProcesses -ScriptPaths $controllerScriptPaths) {
-    $stoppedAny = $true
-}
-
-if ($stoppedAny) {
-    Write-Host "$appName stopped."
-} else {
-    Write-Host "$appName is not running."
-}
+if ($wasRunning) { Write-Host "$appName stopped." }
+else { Write-Host "$appName is not running." }
+exit 0

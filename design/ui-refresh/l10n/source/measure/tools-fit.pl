@@ -1,0 +1,1 @@
+my ($out,@l)=@ARGV; open my $o,'>',$out; print $o '[{"wait":900,"eval":"(() => { DUO.go(false); F.go(false); document.querySelector(\'.wrap\').hidden = true; return 1; })()"}'; print $o qq(,{"eval":"'== $_\\\\n' + SDM.fitText('$_')"}) for @l; print $o ']';

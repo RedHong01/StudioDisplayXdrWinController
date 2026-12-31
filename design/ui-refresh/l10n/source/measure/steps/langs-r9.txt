@@ -1,0 +1,217 @@
+@eval quiet
+window.Q = (s, e = document) => e.querySelector(s); window.QA = (s, e = document) => [...e.querySelectorAll(s)];
+window.PR = (s) => QA(s + ' [aria-pressed="true"]').map((b) => b.textContent.trim()).join('+');
+window.STATE = () => { const L = LANGS, a = L.desk.state, d = { ...a }; return { theme: PR('#theme'), bar: PR('#bar'), see: PR('.mo8'), set: PR('.set8'), pick: PR('.pick8'), scene: PR('.sc8'), play1: L.same.st.on, shown: L.same.box.children.length, film: PR('.pl-films'), play2: L.film.st.on, after: PR('.af8'), filmLang: L.film.st.lang, desk: JSON.stringify(d), now: Q('.now8').textContent, pairs: Q('.pairs8').textContent, group: PR('.gr8'), zh: Q('.sw', Q('.with8')).getAttribute('aria-checked'), sheetLang: L.sheet.st.lang, y: Math.round(scrollY) }; };
+window.WAS = null; window.MARK = () => { WAS = STATE(); return 'marked'; };
+window.DIFF = (skip = []) => { const n = STATE(), o = []; for (const k in n) if (!skip.includes(k) && n[k] !== WAS[k]) o.push(k === 'desk' ? 'desk ' + DD(WAS.desk, n.desk) : k + ': ' + String(WAS[k]).slice(0, 60) + ' -> ' + String(n[k]).slice(0, 90)); return o.length ? o.join(' | ') : 'NOTHING CHANGED'; };
+window.DD = (a, b) => { a = JSON.parse(a); b = JSON.parse(b); return Object.keys(b).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => k + '=' + JSON.stringify(b[k])).join(','); };
+window.WHO = () => { const e = document.activeElement; if (!e || e === document.body) return 'BODY'; const r = e.getBoundingClientRect(), c = getComputedStyle(e), sec = e.closest('section.s, .rail, .bar8'), o = c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0 ? 'outline ' + c.outlineWidth : ''; let sh = ''; if (!o) { const t = e.querySelector('.t, .th'); if (t && getComputedStyle(t).boxShadow !== 'none') sh = 'ring on the handle'; else if (c.boxShadow !== 'none') sh = 'shadow'; else if (e.matches('.mn > button')) sh = 'bg ' + c.backgroundColor; } const bar = Q('.bar8').getBoundingClientRect().bottom, hid = r.bottom < 1 || r.top > innerHeight - 1 ? ' OFF SCREEN' : !e.closest('.bar8, .rail') && r.top < bar - 2 ? ' UNDER THE BAR' : ''; return (sec ? sec.id || sec.className : '?') + ' <' + e.tagName.toLowerCase() + '> ' + (e.getAttribute('aria-label') || e.textContent || e.value || '').trim().slice(0, 34) + '  [' + (o || sh || 'NO FOCUS SIGN') + ']' + hid; };
+1
+@eval quiet
+LANGS.same.go(false); LANGS.film.go(false);
+window.VIS4 = () => { const f = QA('#all figure').filter((x) => { const r = x.getBoundingClientRect(); return r.bottom > 130 && r.top < innerHeight; }); return f.length + ' visible, ' + f.filter((x) => !x.querySelector('.ok8')).length + ' still empty, first: ' + (f[0] ? f[0].querySelector('figcaption').textContent : '-') + ', drawn ' + QA('#all .ok8').length + ' of ' + QA('#all figure').length; }; 1
+@click document.querySelector('.rail nav a:nth-of-type(4)')
+@wait 900
+@say ================ zh
+@click document.querySelector('#bar [data-l="zh"]')
+@wait 400
+@eval
+VIS4() + ' | ' + Q('.with8').textContent + ' hidden switch: ' + Q('.with8 .sw').hidden
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=win]')
+@wait 500
+@eval
+'win: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-zh-win.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=menu]')
+@wait 500
+@eval
+'menu: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-zh-menu.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=note]')
+@wait 500
+@eval
+'note: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-zh-note.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=hud]')
+@wait 500
+@eval
+'hud: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-zh-hud.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=tip]')
+@wait 500
+@eval
+'tip: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-zh-tip.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=panel]')
+@wait 500
+@eval
+'panel: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-zh-panel.png
+@click document.querySelectorAll('.head8 .sub .lnk')[0]
+@wait 1200
+@eval
+(() => { const b = QA('.head8 .sub .lnk')[0], h = QA('.sh8 h4')[0], r = h.getBoundingClientRect(), H = Q('.head8').getBoundingClientRect(); return b.textContent + ': heading at ' + Math.round(r.top) + ', sticky head ends at ' + Math.round(H.bottom) + ' | ' + VIS4(); })()
+@click document.querySelectorAll('.head8 .sub .lnk')[3]
+@wait 1200
+@eval
+(() => { const b = QA('.head8 .sub .lnk')[3], h = QA('.sh8 h4')[3], r = h.getBoundingClientRect(), H = Q('.head8').getBoundingClientRect(); return b.textContent + ': heading at ' + Math.round(r.top) + ', sticky head ends at ' + Math.round(H.bottom) + ' | ' + VIS4(); })()
+@click document.querySelectorAll('.head8 .sub .lnk')[8]
+@wait 1200
+@eval
+(() => { const b = QA('.head8 .sub .lnk')[8], h = QA('.sh8 h4')[8], r = h.getBoundingClientRect(), H = Q('.head8').getBoundingClientRect(); return b.textContent + ': heading at ' + Math.round(r.top) + ', sticky head ends at ' + Math.round(H.bottom) + ' | ' + VIS4(); })()
+@click document.querySelector('.rail nav a:nth-of-type(4)')
+@wait 900
+@say ================ de
+@click document.querySelector('#bar [data-l="de"]')
+@wait 400
+@eval
+VIS4() + ' | ' + Q('.with8').textContent + ' hidden switch: ' + Q('.with8 .sw').hidden
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=win]')
+@wait 500
+@eval
+'win: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-de-win.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=menu]')
+@wait 500
+@eval
+'menu: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-de-menu.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=note]')
+@wait 500
+@eval
+'note: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-de-note.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=hud]')
+@wait 500
+@eval
+'hud: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-de-hud.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=tip]')
+@wait 500
+@eval
+'tip: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-de-tip.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=panel]')
+@wait 500
+@eval
+'panel: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-de-panel.png
+@click document.querySelectorAll('.head8 .sub .lnk')[0]
+@wait 1200
+@eval
+(() => { const b = QA('.head8 .sub .lnk')[0], h = QA('.sh8 h4')[0], r = h.getBoundingClientRect(), H = Q('.head8').getBoundingClientRect(); return b.textContent + ': heading at ' + Math.round(r.top) + ', sticky head ends at ' + Math.round(H.bottom) + ' | ' + VIS4(); })()
+@click document.querySelectorAll('.head8 .sub .lnk')[3]
+@wait 1200
+@eval
+(() => { const b = QA('.head8 .sub .lnk')[3], h = QA('.sh8 h4')[3], r = h.getBoundingClientRect(), H = Q('.head8').getBoundingClientRect(); return b.textContent + ': heading at ' + Math.round(r.top) + ', sticky head ends at ' + Math.round(H.bottom) + ' | ' + VIS4(); })()
+@click document.querySelectorAll('.head8 .sub .lnk')[8]
+@wait 1200
+@eval
+(() => { const b = QA('.head8 .sub .lnk')[8], h = QA('.sh8 h4')[8], r = h.getBoundingClientRect(), H = Q('.head8').getBoundingClientRect(); return b.textContent + ': heading at ' + Math.round(r.top) + ', sticky head ends at ' + Math.round(H.bottom) + ' | ' + VIS4(); })()
+@eval quiet
+MARK()
+@click document.querySelector('.with8 .sw')
+@wait 500
+@eval
+'Chinese off: ' + DIFF() + ' | ' + VIS4() + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn')
+@click document.querySelector('.with8 .sw')
+@wait 500
+@eval
+'Chinese on again: ' + DIFF() + ' | ' + VIS4() + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn')
+@click document.querySelector('.rail nav a:nth-of-type(4)')
+@wait 900
+@say ================ ja
+@click document.querySelector('#bar [data-l="ja"]')
+@wait 400
+@eval
+VIS4() + ' | ' + Q('.with8').textContent + ' hidden switch: ' + Q('.with8 .sw').hidden
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=win]')
+@wait 500
+@eval
+'win: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-ja-win.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=menu]')
+@wait 500
+@eval
+'menu: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-ja-menu.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=note]')
+@wait 500
+@eval
+'note: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-ja-note.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=hud]')
+@wait 500
+@eval
+'hud: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-ja-hud.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=tip]')
+@wait 500
+@eval
+'tip: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-ja-tip.png
+@eval quiet
+MARK()
+@click document.querySelector('.gr8 [data-g=panel]')
+@wait 500
+@eval
+'panel: ' + DIFF() + ' | ' + VIS4() + ' | headings top ' + Math.round(Q('#all').getBoundingClientRect().top) + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn') + ' zoom ' + Q('.sh8').style.getPropertyValue('--zz')
+@shot langs-4-ja-panel.png
+@click document.querySelectorAll('.head8 .sub .lnk')[0]
+@wait 1200
+@eval
+(() => { const b = QA('.head8 .sub .lnk')[0], h = QA('.sh8 h4')[0], r = h.getBoundingClientRect(), H = Q('.head8').getBoundingClientRect(); return b.textContent + ': heading at ' + Math.round(r.top) + ', sticky head ends at ' + Math.round(H.bottom) + ' | ' + VIS4(); })()
+@click document.querySelectorAll('.head8 .sub .lnk')[3]
+@wait 1200
+@eval
+(() => { const b = QA('.head8 .sub .lnk')[3], h = QA('.sh8 h4')[3], r = h.getBoundingClientRect(), H = Q('.head8').getBoundingClientRect(); return b.textContent + ': heading at ' + Math.round(r.top) + ', sticky head ends at ' + Math.round(H.bottom) + ' | ' + VIS4(); })()
+@click document.querySelectorAll('.head8 .sub .lnk')[8]
+@wait 1200
+@eval
+(() => { const b = QA('.head8 .sub .lnk')[8], h = QA('.sh8 h4')[8], r = h.getBoundingClientRect(), H = Q('.head8').getBoundingClientRect(); return b.textContent + ': heading at ' + Math.round(r.top) + ', sticky head ends at ' + Math.round(H.bottom) + ' | ' + VIS4(); })()
+@eval quiet
+MARK()
+@click document.querySelector('.with8 .sw')
+@wait 500
+@eval
+'Chinese off: ' + DIFF() + ' | ' + VIS4() + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn')
+@click document.querySelector('.with8 .sw')
+@wait 500
+@eval
+'Chinese on again: ' + DIFF() + ' | ' + VIS4() + ' | columns ' + Q('.sh8').style.getPropertyValue('--nn')
+@click document.querySelector('.rail nav a:nth-of-type(4)')
+@wait 900

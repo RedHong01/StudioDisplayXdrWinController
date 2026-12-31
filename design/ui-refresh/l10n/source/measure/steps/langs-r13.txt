@@ -1,0 +1,22 @@
+@eval quiet
+window.Q = (s, e = document) => e.querySelector(s); window.QA = (s, e = document) => [...e.querySelectorAll(s)];
+window.PR = (s) => QA(s + ' [aria-pressed="true"]').map((b) => b.textContent.trim()).join('+');
+window.STATE = () => { const L = LANGS, a = L.desk.state, d = { ...a }; return { theme: PR('#theme'), bar: PR('#bar'), see: PR('.mo8'), set: PR('.set8'), pick: PR('.pick8'), scene: PR('.sc8'), play1: L.same.st.on, shown: L.same.box.children.length, film: PR('.pl-films'), play2: L.film.st.on, after: PR('.af8'), filmLang: L.film.st.lang, desk: JSON.stringify(d), now: Q('.now8').textContent, pairs: Q('.pairs8').textContent, group: PR('.gr8'), zh: Q('.sw', Q('.with8')).getAttribute('aria-checked'), sheetLang: L.sheet.st.lang, y: Math.round(scrollY) }; };
+window.WAS = null; window.MARK = () => { WAS = STATE(); return 'marked'; };
+window.DIFF = (skip = []) => { const n = STATE(), o = []; for (const k in n) if (!skip.includes(k) && n[k] !== WAS[k]) o.push(k === 'desk' ? 'desk ' + DD(WAS.desk, n.desk) : k + ': ' + String(WAS[k]).slice(0, 60) + ' -> ' + String(n[k]).slice(0, 90)); return o.length ? o.join(' | ') : 'NOTHING CHANGED'; };
+window.DD = (a, b) => { a = JSON.parse(a); b = JSON.parse(b); return Object.keys(b).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => k + '=' + JSON.stringify(b[k])).join(','); };
+window.WHO = () => { const e = document.activeElement; if (!e || e === document.body) return 'BODY'; const r = e.getBoundingClientRect(), c = getComputedStyle(e), sec = e.closest('section.s, .rail, .bar8'), o = c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0 ? 'outline ' + c.outlineWidth : ''; let sh = ''; if (!o) { const t = e.querySelector('.t, .th'); if (t && getComputedStyle(t).boxShadow !== 'none') sh = 'ring on the handle'; else if (c.boxShadow !== 'none') sh = 'shadow'; else if (e.matches('.mn > button')) sh = 'bg ' + c.backgroundColor; } const bar = Q('.bar8').getBoundingClientRect().bottom, hid = r.bottom < 1 || r.top > innerHeight - 1 ? ' OFF SCREEN' : !e.closest('.bar8, .rail') && r.top < bar - 2 ? ' UNDER THE BAR' : ''; return (sec ? sec.id || sec.className : '?') + ' <' + e.tagName.toLowerCase() + '> ' + (e.getAttribute('aria-label') || e.textContent || e.value || '').trim().slice(0, 34) + '  [' + (o || sh || 'NO FOCUS SIGN') + ']' + hid; };
+1
+@eval quiet
+LANGS.same.go(false); LANGS.film.go(false); LANGS.speak('de', 'bar'); 1
+@say from the top
+@tabs 62
+@eval
+'panel open: ' + LANGS.desk.state.panel + ' ' + Q('.now8').textContent
+@say Esc
+@key Escape
+@wait 400
+@eval
+WHO() + ' | ' + Q('.now8').textContent
+@say on from there
+@tabs 40

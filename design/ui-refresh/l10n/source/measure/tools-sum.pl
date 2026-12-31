@@ -1,0 +1,1 @@
+local $/; open my $f,"<",$ARGV[0]; my $t=<$f>; $t=~s/\\n/\n/g; $t=~s/\\"/"/g; my $min=$ARGV[1]||740; my @o; for (split /\n/,$t) { next if /^\s*"(\d{3}) [a-z0-9A-Z]+ \|/ && $1<$min; s/^\s+/ /; push @o,substr($_,0,250) } $t=join("\n",@o); $t=~s/\{\n((?: "[^"\n]+": \d+,?\n)+) \}/my $x=$1; $x=~s!\n!!g; "{$x }"/ge; $t=~s/\[\n (\d+),\n (\d+)\n \]/[$1,$2]/g; print $t,"\n";

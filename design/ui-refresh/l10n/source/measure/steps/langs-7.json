@@ -1,0 +1,1 @@
+[{"wait":1500},{"shot":"langs-g1.png"},{"eval":"LANGS.speak('ko','bar'); document.querySelector('.rail nav a:nth-of-type(4)').click(); 1"},{"wait":900},{"eval":"scrollBy({top: 2300, behavior: 'instant'}); 1"},{"wait":1200},{"shot":"langs-g4.png"}]

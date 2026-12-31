@@ -1,0 +1,6 @@
+[{"wait":900},{"eval":"LANGS.same.go(false); LANGS.film.go(false); LANGS.theme('dark'); LANGS.same.pick('stopped', true); 1"},{"wait":400},{"shot":"langs-n1.png"},
+{"eval":"LANGS.speak('ko','bar'); LANGS.film.pick('reboot'); LANGS.film.jump(SDM.films.reboot.len - 900); document.querySelector('#film').scrollIntoView({behavior:'instant'}); 1"},{"wait":500},{"shot":"langs-n2.png"},
+{"eval":"LANGS.speak('ja','bar'); LANGS.desk.jump(['world:both', 'icon']); document.querySelector('#try .dt').scrollIntoView({behavior:'instant', block:'start'}); scrollBy({top: 110, behavior:'instant'}); 1"},{"wait":700},{"shot":"langs-n3.png"},
+{"eval":"LANGS.speak('zh-Hant','bar'); document.querySelector('.rail nav a:nth-of-type(4)').click(); 1"},{"wait":700},{"eval":"document.querySelectorAll('.head8 .sub .lnk')[4].click(); 1"},{"wait":1500},{"shot":"langs-n4.png"},
+{"eval":"document.querySelector('.rail nav a:nth-of-type(5)').click(); 1"},{"wait":1500},{"shot":"langs-n5.png"},
+{"eval":"LANGS.speak('es','bar'); document.querySelector('.rail nav a:nth-of-type(4)').click(); document.querySelector('.gr8 [data-g=hud]').click(); 1"},{"wait":700},{"shot":"langs-n6.png"}]

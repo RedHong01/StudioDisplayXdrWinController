@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><title>poster</title>
+<link rel="stylesheet" href="../fonts.css"><link rel="stylesheet" href="poster.css">
+<style>body{background:#f8f7f5}.stage{float:left;width:1600px;height:2400px;position:relative;overflow:hidden}</style></head><body>
+<!-- one or more posters at full size: sheet.html?d=a&l=zh, sheet.html?d=a&l=zh,en -->
+<script src="words.js"></script><script src="dots.js"></script><script src="poster-a.js"></script><script src="poster-b.js"></script><script src="poster-c.js"></script>
+<script>
+const q=new URLSearchParams(location.search);
+Promise.all([['100px "P Garamond"','5%'],['100px "P Courier"','5%'],['900 100px "Noto Serif SC"','黑一会儿']].map(f=>document.fonts.load(...f))).then(()=>{
+for(const l of (q.get('l')||'zh').split(','))for(const d of (q.get('d')||'a').split(',')){const s=document.createElement('div');s.className='stage';s.innerHTML=({a:posterA,b:posterB,c:posterC})[d](l);document.body.append(s);({b:readyB,c:readyC})[d]?.(s,l)}
+});
+</script></body></html>

@@ -1,9 +1,12 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [ValidateRange(5,120)]
     [int]$DurationSeconds = 25,
     [string]$LogPath
 )
+
+# Shows which signal the brightness keys of a keyboard or mouse send. The log gets the codes of the keys that can be
+# brightness keys, and nothing from which normal typing could be rebuilt.
 
 $ErrorActionPreference = "Stop"
 
@@ -29,21 +32,8 @@ public sealed class StudioDisplayBrightnessInputTraceWindow : NativeWindow, IDis
 {
     private const int WM_INPUT = 0x00FF;
     private const int WH_KEYBOARD_LL = 13;
-    private const int WH_MOUSE_LL = 14;
-    private const int WM_KEYDOWN = 0x0100;
     private const int WM_KEYUP = 0x0101;
-    private const int WM_SYSKEYDOWN = 0x0104;
     private const int WM_SYSKEYUP = 0x0105;
-    private const int WM_LBUTTONDOWN = 0x0201;
-    private const int WM_LBUTTONUP = 0x0202;
-    private const int WM_RBUTTONDOWN = 0x0204;
-    private const int WM_RBUTTONUP = 0x0205;
-    private const int WM_MBUTTONDOWN = 0x0207;
-    private const int WM_MBUTTONUP = 0x0208;
-    private const int WM_MOUSEWHEEL = 0x020A;
-    private const int WM_XBUTTONDOWN = 0x020B;
-    private const int WM_XBUTTONUP = 0x020C;
-    private const int WM_MOUSEHWHEEL = 0x020E;
     private const uint RID_INPUT = 0x10000003;
     private const uint RIDI_PREPARSEDDATA = 0x20000005;
     private const uint RIDI_DEVICENAME = 0x20000007;
@@ -61,40 +51,34 @@ public sealed class StudioDisplayBrightnessInputTraceWindow : NativeWindow, IDis
     private const ushort USAGE_BRIGHTNESS_INCREMENT = 0x006F;
     private const ushort USAGE_BRIGHTNESS_DECREMENT = 0x0070;
 
-    private const ushort RI_MOUSE_LEFT_BUTTON_DOWN = 0x0001;
-    private const ushort RI_MOUSE_LEFT_BUTTON_UP = 0x0002;
-    private const ushort RI_MOUSE_RIGHT_BUTTON_DOWN = 0x0004;
-    private const ushort RI_MOUSE_RIGHT_BUTTON_UP = 0x0008;
-    private const ushort RI_MOUSE_MIDDLE_BUTTON_DOWN = 0x0010;
-    private const ushort RI_MOUSE_MIDDLE_BUTTON_UP = 0x0020;
     private const ushort RI_MOUSE_BUTTON_4_DOWN = 0x0040;
     private const ushort RI_MOUSE_BUTTON_4_UP = 0x0080;
     private const ushort RI_MOUSE_BUTTON_5_DOWN = 0x0100;
     private const ushort RI_MOUSE_BUTTON_5_UP = 0x0200;
-    private const ushort RI_MOUSE_WHEEL = 0x0400;
-    private const ushort RI_MOUSE_HWHEEL = 0x0800;
 
     private readonly string logPath;
     private readonly Action<string> onEvent;
     private readonly Dictionary<IntPtr, IntPtr> preparsedDataCache = new Dictionary<IntPtr, IntPtr>();
     private readonly Dictionary<IntPtr, string> deviceNameCache = new Dictionary<IntPtr, string>();
     private readonly LowLevelKeyboardProc keyboardProc;
-    private readonly LowLevelMouseProc mouseProc;
     private IntPtr keyboardHook = IntPtr.Zero;
-    private IntPtr mouseHook = IntPtr.Zero;
+    private bool otherKeyLogged;
 
     public StudioDisplayBrightnessInputTraceWindow(string logPath, Action<string> onEvent)
     {
         this.logPath = logPath;
         this.onEvent = onEvent;
         keyboardProc = KeyboardHookCallback;
-        mouseProc = MouseHookCallback;
+    }
+
+    // From here until Dispose, the input of all keyboards and mice arrives here.
+    public void Start()
+    {
         CreateHandle(new CreateParams());
         RegisterRawInput();
         keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, keyboardProc, IntPtr.Zero, 0);
-        mouseHook = SetWindowsHookEx(WH_MOUSE_LL, mouseProc, IntPtr.Zero, 0);
-        Log("Trace started. Press the mouse brightness up/down buttons now.");
-        Log("Hooks: keyboard=" + (keyboardHook != IntPtr.Zero).ToString() + " mouse=" + (mouseHook != IntPtr.Zero).ToString());
+        Log("Trace started. Press the brightness up/down keys now.");
+        Log("Keyboard hook: " + (keyboardHook != IntPtr.Zero).ToString());
     }
 
     public void Dispose()
@@ -112,11 +96,6 @@ public sealed class StudioDisplayBrightnessInputTraceWindow : NativeWindow, IDis
         {
             UnhookWindowsHookEx(keyboardHook);
             keyboardHook = IntPtr.Zero;
-        }
-        if (mouseHook != IntPtr.Zero)
-        {
-            UnhookWindowsHookEx(mouseHook);
-            mouseHook = IntPtr.Zero;
         }
         if (Handle != IntPtr.Zero)
         {
@@ -178,55 +157,17 @@ public sealed class StudioDisplayBrightnessInputTraceWindow : NativeWindow, IDis
     {
         if (nCode >= 0)
         {
-            int message = wParam.ToInt32();
-            if (message == WM_KEYDOWN || message == WM_KEYUP || message == WM_SYSKEYDOWN || message == WM_SYSKEYUP)
+            // Whatever happens here, the key goes on to the other programs. An error that left the hook would end the trace.
+            try
             {
+                int message = wParam.ToInt32();
                 KBDLLHOOKSTRUCT keyboard = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
-                string state = (message == WM_KEYUP || message == WM_SYSKEYUP) ? "UP" : "DOWN";
-                string hint = "";
-                if (keyboard.vkCode == 0x70)
-                {
-                    hint = " hint=F1 possible-brightness-down";
-                }
-                else if (keyboard.vkCode == 0x71)
-                {
-                    hint = " hint=F2 possible-brightness-up";
-                }
-                else if (keyboard.vkCode == 0x7D)
-                {
-                    hint = " hint=F14 brightness-down";
-                }
-                else if (keyboard.vkCode == 0x7E)
-                {
-                    hint = " hint=F15 brightness-up";
-                }
-
-                Log("HOOK_KEYBOARD " + state + " VKey=0x" + keyboard.vkCode.ToString("X4") + " ScanCode=0x" + keyboard.scanCode.ToString("X4") + " Flags=0x" + keyboard.flags.ToString("X4") + hint);
+                RecordKey("HOOK_KEYBOARD", message == WM_KEYUP || message == WM_SYSKEYUP, keyboard.vkCode, keyboard.scanCode, "Flags=0x" + keyboard.flags.ToString("X4"));
             }
+            catch (Exception) { }
         }
 
         return CallNextHookEx(keyboardHook, nCode, wParam, lParam);
-    }
-
-    private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
-    {
-        if (nCode >= 0)
-        {
-            int message = wParam.ToInt32();
-            if (
-                message == WM_LBUTTONDOWN || message == WM_LBUTTONUP ||
-                message == WM_RBUTTONDOWN || message == WM_RBUTTONUP ||
-                message == WM_MBUTTONDOWN || message == WM_MBUTTONUP ||
-                message == WM_XBUTTONDOWN || message == WM_XBUTTONUP ||
-                message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL)
-            {
-                MSLLHOOKSTRUCT mouse = (MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(MSLLHOOKSTRUCT));
-                string action = DescribeHookMouseMessage(message, mouse.mouseData);
-                Log("HOOK_MOUSE " + action + " mouseData=0x" + mouse.mouseData.ToString("X8") + " flags=0x" + mouse.flags.ToString("X4") + " pt=(" + mouse.pt.x.ToString() + "," + mouse.pt.y.ToString() + ")");
-            }
-        }
-
-        return CallNextHookEx(mouseHook, nCode, wParam, lParam);
     }
 
     private void ProcessRawInput(IntPtr rawInputHandle)
@@ -278,40 +219,69 @@ public sealed class StudioDisplayBrightnessInputTraceWindow : NativeWindow, IDis
         }
     }
 
+    // Only the side buttons can be brightness keys. Clicks and positions would show what is typed on a screen keyboard.
     private void HandleMouse(RAWMOUSE mouse, string deviceName)
     {
-        if (mouse.usButtonFlags == 0)
-        {
-            return;
-        }
-
-        string actions = DescribeMouseButtons(mouse.usButtonFlags, mouse.usButtonData);
-        Log("MOUSE " + actions + " flags=0x" + mouse.usButtonFlags.ToString("X4") + " data=" + unchecked((short)mouse.usButtonData).ToString() + " device=" + deviceName);
+        if ((mouse.usButtonFlags & RI_MOUSE_BUTTON_4_DOWN) != 0) Log("MOUSE XButton1 DOWN device=" + deviceName);
+        if ((mouse.usButtonFlags & RI_MOUSE_BUTTON_4_UP) != 0) Log("MOUSE XButton1 UP device=" + deviceName);
+        if ((mouse.usButtonFlags & RI_MOUSE_BUTTON_5_DOWN) != 0) Log("MOUSE XButton2 DOWN device=" + deviceName);
+        if ((mouse.usButtonFlags & RI_MOUSE_BUTTON_5_UP) != 0) Log("MOUSE XButton2 UP device=" + deviceName);
     }
 
     private void HandleKeyboard(RAWKEYBOARD keyboard, string deviceName)
     {
-        bool isKeyUp = (keyboard.Flags & RI_KEY_BREAK) == RI_KEY_BREAK;
-        string keyState = isKeyUp ? "UP" : "DOWN";
-        string hint = "";
-        if (keyboard.VKey == 0x70)
-        {
-            hint = " hint=F1 possible-brightness-down";
-        }
-        else if (keyboard.VKey == 0x71)
-        {
-            hint = " hint=F2 possible-brightness-up";
-        }
-        else if (keyboard.VKey == 0x7D)
-        {
-            hint = " hint=F14 brightness-down";
-        }
-        else if (keyboard.VKey == 0x7E)
-        {
-            hint = " hint=F15 brightness-up";
-        }
+        RecordKey("KEYBOARD", (keyboard.Flags & RI_KEY_BREAK) != 0, keyboard.VKey, keyboard.MakeCode, "Flags=0x" + keyboard.Flags.ToString("X4") + " Message=0x" + keyboard.Message.ToString("X4") + " device=" + deviceName);
+    }
 
-        Log("KEYBOARD " + keyState + " VKey=0x" + keyboard.VKey.ToString("X4") + " MakeCode=0x" + keyboard.MakeCode.ToString("X4") + " Flags=0x" + keyboard.Flags.ToString("X4") + " Message=0x" + keyboard.Message.ToString("X4") + hint + " device=" + deviceName);
+    // The hook and raw input both report here. All normal keys of a trace together leave one line, so the log tells
+    // neither which ones were pressed nor how many or when.
+    private void RecordKey(string source, bool isKeyUp, uint key, uint scanCode, string details)
+    {
+        if (CanBeBrightnessKey(key, scanCode))
+        {
+            Log(source + (isKeyUp ? " UP" : " DOWN") + " VKey=0x" + key.ToString("X4") + " ScanCode=0x" + scanCode.ToString("X4") + DescribeKey(key) + " " + details);
+        }
+        else if (!isKeyUp && !otherKeyLogged)
+        {
+            otherKeyLogged = true;
+            Log("OTHER KEY pressed. Normal keys are not recorded and not mentioned again.");
+        }
+    }
+
+    // Brightness keys send F1, F2, F14, F15, a media key or a code of the vendor, which has no name in Windows.
+    private static bool CanBeBrightnessKey(uint key, uint scanCode)
+    {
+        switch (key)
+        {
+            case (uint)Keys.F1:
+            case (uint)Keys.F2:
+            case (uint)Keys.F14:
+            case (uint)Keys.F15:
+                return true;
+            // Keys lacks these normal ones: IME on and off, the equals sign of NEC number pads, the slash and the dot
+            // of Brazilian keyboards, and the mode keys of Japanese keyboards.
+            case 0x16: case 0x1A:
+            case 0x92:
+            case 0xC1: case 0xC2:
+            case 0xF0: case 0xF1: case 0xF2: case 0xF3: case 0xF4: case 0xF5:
+                return false;
+            // With the scan code of a shift key this code only accompanies keys such as the arrows.
+            case 0xFF:
+                return scanCode != 0x2A && scanCode != 0x36;
+        }
+        return (key >= (uint)Keys.BrowserBack && key <= (uint)Keys.LaunchApplication2) || !Enum.IsDefined(typeof(Keys), (int)key);
+    }
+
+    private static string DescribeKey(uint key)
+    {
+        switch (key)
+        {
+            case (uint)Keys.F1: return " hint=F1 possible-brightness-down";
+            case (uint)Keys.F2: return " hint=F2 possible-brightness-up";
+            case (uint)Keys.F14: return " hint=F14 brightness-down";
+            case (uint)Keys.F15: return " hint=F15 brightness-up";
+            default: return "";
+        }
     }
 
     private void HandleHid(IntPtr buffer, RAWINPUTHEADER header, string deviceName)
@@ -363,44 +333,6 @@ public sealed class StudioDisplayBrightnessInputTraceWindow : NativeWindow, IDis
 
                 Log("CONSUMER usage=0x" + usage.ToString("X4") + hint + " device=" + deviceName);
             }
-        }
-    }
-
-    private string DescribeMouseButtons(ushort flags, ushort data)
-    {
-        List<string> parts = new List<string>();
-        if ((flags & RI_MOUSE_LEFT_BUTTON_DOWN) != 0) parts.Add("LeftDown");
-        if ((flags & RI_MOUSE_LEFT_BUTTON_UP) != 0) parts.Add("LeftUp");
-        if ((flags & RI_MOUSE_RIGHT_BUTTON_DOWN) != 0) parts.Add("RightDown");
-        if ((flags & RI_MOUSE_RIGHT_BUTTON_UP) != 0) parts.Add("RightUp");
-        if ((flags & RI_MOUSE_MIDDLE_BUTTON_DOWN) != 0) parts.Add("MiddleDown");
-        if ((flags & RI_MOUSE_MIDDLE_BUTTON_UP) != 0) parts.Add("MiddleUp");
-        if ((flags & RI_MOUSE_BUTTON_4_DOWN) != 0) parts.Add("Button4Down/XButton1");
-        if ((flags & RI_MOUSE_BUTTON_4_UP) != 0) parts.Add("Button4Up/XButton1");
-        if ((flags & RI_MOUSE_BUTTON_5_DOWN) != 0) parts.Add("Button5Down/XButton2");
-        if ((flags & RI_MOUSE_BUTTON_5_UP) != 0) parts.Add("Button5Up/XButton2");
-        if ((flags & RI_MOUSE_WHEEL) != 0) parts.Add("Wheel(" + unchecked((short)data).ToString() + ")");
-        if ((flags & RI_MOUSE_HWHEEL) != 0) parts.Add("HWheel(" + unchecked((short)data).ToString() + ")");
-        if (parts.Count == 0) parts.Add("Unknown");
-        return String.Join(",", parts.ToArray());
-    }
-
-    private string DescribeHookMouseMessage(int message, uint mouseData)
-    {
-        int highWord = unchecked((short)((mouseData >> 16) & 0xFFFF));
-        switch (message)
-        {
-            case WM_LBUTTONDOWN: return "LeftDown";
-            case WM_LBUTTONUP: return "LeftUp";
-            case WM_RBUTTONDOWN: return "RightDown";
-            case WM_RBUTTONUP: return "RightUp";
-            case WM_MBUTTONDOWN: return "MiddleDown";
-            case WM_MBUTTONUP: return "MiddleUp";
-            case WM_XBUTTONDOWN: return "XButton" + highWord.ToString() + "Down";
-            case WM_XBUTTONUP: return "XButton" + highWord.ToString() + "Up";
-            case WM_MOUSEWHEEL: return "Wheel(" + highWord.ToString() + ")";
-            case WM_MOUSEHWHEEL: return "HWheel(" + highWord.ToString() + ")";
-            default: return "MouseMessage0x" + message.ToString("X4");
         }
     }
 
@@ -471,7 +403,8 @@ public sealed class StudioDisplayBrightnessInputTraceWindow : NativeWindow, IDis
     private void Log(string message)
     {
         string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + message;
-        File.AppendAllText(logPath, line + Environment.NewLine, Encoding.UTF8);
+        try { File.AppendAllText(logPath, line + Environment.NewLine, Encoding.UTF8); }
+        catch (Exception ex) { line += " (not in the log: " + ex.Message + ")"; } // Another program may have it open.
         onEvent(line);
     }
 
@@ -527,23 +460,6 @@ public sealed class StudioDisplayBrightnessInputTraceWindow : NativeWindow, IDis
         public IntPtr dwExtraInfo;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct POINT
-    {
-        public int x;
-        public int y;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MSLLHOOKSTRUCT
-    {
-        public POINT pt;
-        public uint mouseData;
-        public uint flags;
-        public uint time;
-        public IntPtr dwExtraInfo;
-    }
-
     private enum HIDP_REPORT_TYPE
     {
         HidP_Input = 0,
@@ -552,7 +468,6 @@ public sealed class StudioDisplayBrightnessInputTraceWindow : NativeWindow, IDis
     }
 
     private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
-    private delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterRawInputDevices(
@@ -601,13 +516,6 @@ public sealed class StudioDisplayBrightnessInputTraceWindow : NativeWindow, IDis
         uint dwThreadId);
 
     [DllImport("user32.dll", SetLastError = true)]
-    private static extern IntPtr SetWindowsHookEx(
-        int idHook,
-        LowLevelMouseProc lpfn,
-        IntPtr hMod,
-        uint dwThreadId);
-
-    [DllImport("user32.dll", SetLastError = true)]
     private static extern bool UnhookWindowsHookEx(IntPtr hhk);
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -625,8 +533,8 @@ $form.TopMost = $true
 
 $label = New-Object System.Windows.Forms.Label
 $label.Dock = [System.Windows.Forms.DockStyle]::Top
-$label.Height = 58
-$label.Text = "请现在按鼠标上的亮度增加/减少键。监听会在 $DurationSeconds 秒后自动结束。`r`n日志：$LogPath"
+$label.Height = 64
+$label.Text = "请现在按键盘或鼠标上的亮度增加/减少键。监听会在 $DurationSeconds 秒后自动结束。`r`n只记录亮度键和特殊按键，不记录普通打字。`r`n日志：$LogPath"
 
 $textBox = New-Object System.Windows.Forms.TextBox
 $textBox.Multiline = $true
@@ -638,10 +546,8 @@ $textBox.Font = New-Object System.Drawing.Font("Consolas", 9)
 $form.Controls.Add($textBox)
 $form.Controls.Add($label)
 
-$events = New-Object System.Collections.Generic.List[string]
 $callback = [System.Action[string]]{
     param($line)
-    $events.Add($line) | Out-Null
     if (-not $textBox.IsDisposed) {
         $textBox.AppendText($line + [Environment]::NewLine)
     }
@@ -660,6 +566,7 @@ $form.Add_Shown({
 })
 
 try {
+    $traceWindow.Start()
     [System.Windows.Forms.Application]::Run($form)
 }
 finally {

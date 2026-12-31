@@ -36,14 +36,8 @@ $ErrorActionPreference = "Stop"
 
 Add-Type -AssemblyName System.Windows.Forms
 
-$advancedColorProbeScript = Join-Path $PSScriptRoot "Get-StudioDisplayAdvancedColorState.ps1"
-$connectionProbeScript = Join-Path $PSScriptRoot "StudioDisplayHid.ps1"
-$script:studioTargetForModeRepair = $null
+. (Join-Path $PSScriptRoot "StudioDisplayHid.ps1")
 $script:requireVerifiedStudio = $false
-
-if ($Topology -eq "External") {
-    . $connectionProbeScript
-}
 
 Add-Type -TypeDefinition @"
 using System;
@@ -738,13 +732,13 @@ function Get-VerifiedStudioExternalOnly {
     return $null
 }
 
+# Waits until the XDR is the only active display. Its target id can differ from the one before the switch, because
+# another GPU may drive it now.
 function Wait-ExternalOnlyScreenTopology {
-    param([string]$ExpectedTarget)
-
     $previousSignature = $null
     for ($attempt = 1; $attempt -le $ExternalOnlyVerifyRetries; $attempt++) {
         $snapshot = Get-VerifiedStudioExternalOnly
-        if ($snapshot -and (-not $ExpectedTarget -or $snapshot.StudioTargetKey -eq $ExpectedTarget)) {
+        if ($snapshot) {
             if ($snapshot.Signature -and $snapshot.Signature -eq $previousSignature) {
                 Write-Host "Studio Display XDR external-only topology verified: $($snapshot.StudioSourceName) target=$($snapshot.StudioTargetKey)."
                 return $snapshot
@@ -766,7 +760,7 @@ function Wait-ExternalOnlyScreenTopology {
 function Invoke-StudioExternalOnlyTransition {
     $snapshot = Get-StudioDisplayConnectionSnapshot
     if ($snapshot.Known -and $snapshot.ExternalOnly) {
-        return Wait-ExternalOnlyScreenTopology -ExpectedTarget $snapshot.StudioTargetKey
+        return Wait-ExternalOnlyScreenTopology
     }
     if (-not ($snapshot.Known -and $snapshot.StudioAvailable -and $snapshot.CanSwitch -and $snapshot.StudioTargetKey)) {
         Write-Warning "Windows has not published a unique, available Studio Display XDR target. The current display topology will be kept."
@@ -777,8 +771,8 @@ function Invoke-StudioExternalOnlyTransition {
     foreach ($useExactTarget in @($true, $false)) {
         $method = if ($useExactTarget) { "Studio Display XDR path" } else { "saved Windows external topology" }
         $snapshot = Get-StudioDisplayConnectionSnapshot
-        if ($snapshot.Known -and $snapshot.ExternalOnly -and $snapshot.StudioTargetKey -eq $target) {
-            return Wait-ExternalOnlyScreenTopology -ExpectedTarget $target
+        if ($snapshot.Known -and $snapshot.ExternalOnly) {
+            return Wait-ExternalOnlyScreenTopology
         }
         if (-not ($snapshot.Known -and $snapshot.StudioAvailable -and $snapshot.CanSwitch -and $snapshot.StudioTargetKey -eq $target)) {
             Write-Warning "Available display targets changed before applying external-only topology."
@@ -800,8 +794,8 @@ function Invoke-StudioExternalOnlyTransition {
         }
 
         $snapshot = Get-StudioDisplayConnectionSnapshot
-        if ($snapshot.Known -and $snapshot.ExternalOnly -and $snapshot.StudioTargetKey -eq $target) {
-            return Wait-ExternalOnlyScreenTopology -ExpectedTarget $target
+        if ($snapshot.Known -and $snapshot.ExternalOnly) {
+            return Wait-ExternalOnlyScreenTopology
         }
         if (-not ($snapshot.Known -and $snapshot.StudioAvailable -and $snapshot.CanSwitch -and $snapshot.StudioTargetKey -eq $target)) {
             Write-Warning "Available display targets changed during external-only topology validation."
@@ -818,7 +812,7 @@ function Invoke-StudioExternalOnlyTransition {
         }
         if ($result -eq 0) {
             Write-Host "SetDisplayConfig requested external-only topology via the $method."
-            $verified = Wait-ExternalOnlyScreenTopology -ExpectedTarget $target
+            $verified = Wait-ExternalOnlyScreenTopology
             if ($verified -or -not $AllowDisplaySwitchFallback) { return $verified }
             break
         }
@@ -827,13 +821,13 @@ function Invoke-StudioExternalOnlyTransition {
 
     if ($AllowDisplaySwitchFallback) {
         $snapshot = Get-StudioDisplayConnectionSnapshot
-        if ($snapshot.Known -and $snapshot.ExternalOnly -and $snapshot.StudioTargetKey -eq $target) {
-            return Wait-ExternalOnlyScreenTopology -ExpectedTarget $target
+        if ($snapshot.Known -and $snapshot.ExternalOnly) {
+            return Wait-ExternalOnlyScreenTopology
         }
         if ($snapshot.Known -and $snapshot.StudioAvailable -and $snapshot.CanSwitch -and $snapshot.StudioTargetKey -eq $target) {
             Start-Process -FilePath (Join-Path $env:WINDIR "System32\DisplaySwitch.exe") -ArgumentList "/external" -WindowStyle Hidden
             Write-Host "DisplaySwitch.exe fallback started with /external."
-            return Wait-ExternalOnlyScreenTopology -ExpectedTarget $target
+            return Wait-ExternalOnlyScreenTopology
         }
     }
     return $null
@@ -848,8 +842,7 @@ function Get-ModeRepairDeviceName {
     }
 
     $snapshot = Get-VerifiedStudioExternalOnly
-    if (-not $snapshot -or ($script:studioTargetForModeRepair -and
-            $snapshot.StudioTargetKey -ne $script:studioTargetForModeRepair)) {
+    if (-not $snapshot) {
         throw "The verified Studio Display XDR is no longer the only active display. Mode repair stopped."
     }
     return [string]$snapshot.StudioSourceName
@@ -861,15 +854,7 @@ function Test-LegacyExternalOnly {
 }
 
 function Test-ActiveHdrMode {
-    if (-not (Test-Path -LiteralPath $advancedColorProbeScript)) {
-        return $false
-    }
-
-    try {
-        $probe = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $advancedColorProbeScript -IncludeDxDiag 2>$null)
-        $probeText = $probe -join "`n"
-        return [bool]($probeText -match '(?m)^[^\S\r\n]*ActiveColorMode[^\S\r\n]*:[^\S\r\n]*DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR[^\S\r\n]*$')
-    }
+    try { return (Get-StudioDisplayColorState -Connection (Get-StudioDisplayConnectionSnapshot)).HdrActive }
     catch {
         Write-Warning "HDR preservation probe failed: $($_.Exception.Message)"
         return $false
@@ -1030,12 +1015,10 @@ if ($PreserveActiveHdr) {
 
 $topologyApplied = $false
 if ($script:requireVerifiedStudio) {
-    $verified = Invoke-StudioExternalOnlyTransition
-    if (-not $verified) {
+    if (-not (Invoke-StudioExternalOnlyTransition)) {
         Write-Warning "External-only topology verification failed. Waiting for Windows to expose Studio Display XDR as the only active target."
         exit 4
     }
-    $script:studioTargetForModeRepair = $verified.StudioTargetKey
     $topologyApplied = $true
 }
 else {

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>悬线：Studio Display XDR 托盘工具原型</title>
+<link rel="stylesheet" href="tokens-real.css">
+<link rel="stylesheet" href="line.css">
+<link rel="stylesheet" href="player.css">
+<link rel="stylesheet" href="desk.css">
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="font-ko.css">
+<link rel="stylesheet" href="fonts8.css">
+</head>
+<body class="t-light">
+<div class="wrap">
+  <aside class="rail"><div><h1></h1><nav><i class="here"></i></nav></div><div class="tog"><div class="seg" id="lang" role="group"></div><div class="seg" id="theme" role="group"><button data-v="light"></button><button data-v="dark"></button></div></div></aside>
+  <main>
+    <section class="s" id="desk"><header><h2></h2><p></p></header><div class="world" id="world"></div><div id="out-desk"></div></section>
+    <section class="s" id="pair"><header><h2></h2><p></p></header><div id="out-pair"></div></section>
+    <section class="s" id="film"><header><h2></h2><p></p></header><div id="out-film"></div></section>
+    <section class="s" id="ways"><header><h2></h2><p></p></header><div id="out-ways"></div><div id="out-walk"></div></section>
+    <section class="s" id="stuck"><header><h2></h2><p></p></header><div id="out-stuck"></div></section>
+    <section class="s" id="all"><header><h2></h2><p></p></header><div id="out-all"></div></section>
+    <p class="foot"></p>
+  </main>
+</div>
+<script src="core.js"></script>
+<script src="motion.js"></script>
+<script src="data.js"></script>
+<script src="lang8.js"></script>
+<script src="page.js"></script>
+<script>S0=SDM;S0.order.forEach((l)=>{S0.P[l]=S0.P[l]||S0.P.zh;});</script>
+<script src="film.js"></script>
+<script src="line.js"></script>
+<script src="app.js"></script>
+<script src="walk.js"></script>
+<script src="player.js"></script>
+<script src="desk.js"></script>
+<script src="show.js"></script>
+<script src="states.js"></script>
+<script src="states-more.js"></script>
+<script src="measure.js"></script>
+<script src="pics.js"></script>
+<script src="fit.js"></script>
+<script>
+(() => {
+  const S = SDM, $ = (q) => document.querySelector(q), $$ = (q) => [...document.querySelectorAll(q)], q = new URLSearchParams(location.search), SEC = ['desk', 'pair', 'film', 'ways', 'stuck', 'all'];
+  let lang = '';
+  const theme = (t) => { const all = $$('.shell'); all.forEach((x) => x.classList.add('cut')); document.body.classList.remove('t-light', 't-dark'); document.body.classList.add('t-' + t); void document.body.offsetWidth; requestAnimationFrame(() => requestAnimationFrame(() => all.forEach((x) => x.classList.remove('cut')))); /* 换深浅色是一下子的事，字和线不慢慢变 */ $$('#theme button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === t)); };
+  $('#theme').onclick = (e) => { const b = e.target.closest('button'); if (b) theme(b.dataset.v); }; theme(q.get('t') === 'dark' ? 'dark' : 'light');
+  $('.rail nav').append(...SEC.map((id) => S.html(`<a href="#${id}"></a>`)));
+  $('#lang').innerHTML = Object.entries(S.T).map(([k, t]) => `<button data-v="${k}" lang="${t.tag}">${t.name}</button>`).join('');
+  $('#lang').onclick = (e) => { const b = e.target.closest('button'); if (b) D.go('lang:' + b.dataset.v); };
+
+  const world = $('#world'), W = S.knobs; world.innerHTML = `<span class="cap3"></span>${W.map((d) => `<button class="lnk" data-w="${d}"></button>`).join('')}<button class="lnk" data-key="-1"></button><button class="lnk" data-key="1"></button><label class="cap3"><span></span> <select id="next">${S.nexts.map((k) => `<option value="${k}"></option>`).join('')}</select></label>`;
+  const outside = (a) => { W.forEach((d) => { world.querySelector(`[data-w="${d}"]`).disabled = !S.world[d](a); }); world.querySelectorAll('[data-key]').forEach((b) => { b.disabled = !!a.uac || a.busy === 'restart'; }); $('#next').value = a.next; };
+  world.onclick = (e) => { const b = e.target.closest('[data-w], [data-key]'); if (b) b.dataset.key ? D.press(+b.dataset.key) : D.go(b.dataset.w); }; $('#next').onchange = (e) => { D.state = { ...D.state, next: e.target.value }; };
+
+  // 整页只有一个语言状态：左下角换，或者在程序自己的菜单里换，都是同一件事
+  const speak = (l) => {
+    if (l === lang) return; lang = l; const P = S.P[l], put = (e, t) => { e.textContent = t; };
+    document.documentElement.lang = S.T[l].tag; document.title = P.title; document.body.classList.toggle('la', !S.T[l].cjk); put($('.rail h1'), P.name); $('.rail nav').setAttribute('aria-label', P.nav);
+    SEC.forEach((id, i) => { put($$('.rail nav a')[i], P[id][0]); put($(`#${id} > header h2`), P[id][0]); put($(`#${id} > header p`), P[id][1]); }); put($('.foot'), P.foot);
+    $('#lang').setAttribute('aria-label', P.langs); $('#theme').setAttribute('aria-label', P.theme); put($('#theme button'), P.light); put($('#theme button + button'), P.dark); $$('#lang button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === l));
+    put($('#world .cap3'), P.world.cap); W.forEach((d) => put(world.querySelector(`[data-w="${d}"]`), P.world[d])); world.querySelectorAll('[data-key]').forEach((b) => put(b, P.world['key' + b.dataset.key])); put($('#world label span'), P.world.next); $$('#next option').forEach((o) => put(o, P.films[o.value]));
+    film.speak(l); duo.speak(l); ways.draw(l); walk.draw(l); S.stuckView($('#out-stuck'), l); setTimeout(() => sheet.draw(l), 0); spy();
+  };
+  const D = window.D = S.desktop($('#out-desk'), { onChange: (a) => { outside(a); if (film) speak(a.lang); } });
+  var film = window.F = S.player($('#out-film')), duo = window.DUO = S.duo($('#out-pair')), sheet = S.sheetView($('#out-all')), walk = window.WALK = S.walkView($('#out-walk'));
+  var ways = S.waysView($('#out-ways'), (steps, next) => { D.jump(steps, next); $('#out-desk').scrollIntoView({ behavior: S.still ? 'auto' : 'smooth', block: 'center' }); });
+
+  const here = $('.here'); function spy() { const L = $$('.rail nav a'); let k = 0; SEC.forEach((id, i) => { if ($('#' + id).getBoundingClientRect().top < innerHeight * 0.4) k = i; }); L.forEach((a, i) => a.classList.toggle('on', i === k)); here.style.transform = `translateY(${L[k].offsetTop}px)`; }
+  addEventListener('scroll', spy, { passive: true });
+  if (S.T[q.get('l')]) D.go('lang:' + q.get('l')); else speak(D.state.lang);
+  setTimeout(() => D.state.panel || D.go('icon'), 700);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+/* 自动播放 */
+.seg { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.seg button { padding: 11px 0 10px; border-bottom: 3px solid transparent; color: var(--muted); }
+.seg button:hover { color: var(--strong); }
+.seg button[aria-pressed="true"] { color: var(--strong); border-bottom-color: currentColor; }
+.stage { position: relative; background: var(--desk); padding: 36px 32px; display: flex; justify-content: center; overflow: hidden; }
+.stage .dark { position: absolute; inset: 0; z-index: 3; background: #000; color: rgb(255 255 255 / .62); display: grid; place-items: center; font-size: 15px; visibility: hidden; }
+.stage.black .dark { visibility: visible; }
+.pl-bar { display: flex; align-items: center; gap: 20px; padding: 14px 0 0; }
+.pl-go { width: 36px; height: 36px; display: grid; place-items: center; color: var(--inv); background: var(--strong); flex: none; }
+.pl-go svg { width: 14px; height: 14px; } .pl-go .p2 { display: none; } .pl.off .pl-go .p1 { display: none; } .pl.off .pl-go .p2 { display: block; }
+.pl-track { position: relative; flex: 1; height: 36px; cursor: ew-resize; touch-action: none; --p: 0; }
+.pl-track::before { content: ""; position: absolute; left: 0; right: 0; top: 18px; height: 1px; background: var(--rule); }
+.pl-track .b { position: absolute; left: 0; top: 17px; height: 3px; width: calc(var(--p) * 100%); background: var(--strong); }
+.pl-track .t { position: absolute; top: 11px; left: calc(var(--p) * (100% - 15px)); width: 15px; height: 15px; background: var(--strong); outline: 3px solid var(--paper); }
+.pl-track .marks i { position: absolute; top: 12px; width: 1px; height: 13px; background: var(--rule); }
+.pl-time { min-width: 176px; text-align: right; color: var(--muted); white-space: nowrap; }
+.pl-go:focus-visible, .seg button:focus-visible { outline: 2px solid var(--strong); outline-offset: 3px; }
+.pl-track:focus-visible { outline: none; } .pl-track:focus-visible .t { box-shadow: 0 0 0 5px var(--strong); }
+.lnk:disabled { color: var(--muted); background: none; cursor: default; opacity: .6; }

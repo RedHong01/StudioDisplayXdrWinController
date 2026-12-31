@@ -2,14 +2,202 @@
 
 ## Unreleased
 
+- There is a setup program now, a single file. It installs and updates the
+  controller and says with every step what it does. Windows lists the controller
+  among its installed apps, and `Uninstall` there removes all of it: the files,
+  the settings, the task, its entries in Windows, and, if you want, the monitor
+  driver that a repair has installed.
+- A new panel replaces the tray's menu and its message boxes. It shows computer,
+  cable, picture, HDR, and brightness keys as one line, where that line is broken,
+  what to do about it, and whose turn it is. Click the icon to open it. It follows
+  the colours, the contrast, the text size, and the motion settings of Windows.
+  Everything works with the keyboard and can be read aloud.
+- Panel, menu, window, and notices speak eight languages: German, English, Spanish,
+  French, Korean, Japanese, and simplified and traditional Chinese.
+- Both displays have a brightness slider of their own in the panel. While only the
+  XDR is lit, a brightness key brings up a hint with its level.
+- A repair has a window that shows its five steps. It can be ended at any moment
+  and then writes back what it has changed. With a dark screen, hold the space bar
+  for two seconds. A repair whose display was unplugged ends at once, an automatic
+  one that leaves the screen black for three minutes does, too, and a second
+  process ends one that hangs. The window can be minimised, and a notice then
+  tells how the repair ended.
+- After a repair with the lid closed, the panel does not ask you to open it.
+- While the displays change, nothing moves in the windows, so a picture that
+  Windows does not draw any further is a whole one.
+- Some laptops come with a program, `OSDTpDetect.exe`, that recommends its colour
+  correction after every brightness key. Its notifications are switched off once,
+  with the switch in Settings; switched on again there, they stay on.
+- A tray that gets stuck starts again by itself and says so. It notices when it no
+  longer answers for 45 seconds, when its windows are no longer drawn, and when it
+  does not get to its end. The next one goes on where that one was: a repair that
+  you have ended stays ended, and a check that was under way is finished. The
+  services of the brightness keys and of the screenshots start a tray that has
+  disappeared. An icon that the taskbar has lost comes back.
+- The tray asks once whether only the XDR should be lit or both displays. Until
+  then it switches nothing off. A built-in panel that you light yourself stays lit.
+- Automatic repair, the brightness keys, and the screenshot guard have switches
+  that are remembered. So are HDR that you switched off, a resolution that you
+  chose, and a trouble that you put up with. They used to be forgotten after a new
+  connection or a restart.
+- After a repair, the built-in panel is lit again if it was before.
+- Windows asks for the permission of the automatic repair only when you want to
+  give it.
+- Notices carry the name of the tool and can be clicked. One comes before an
+  automatic repair turns the screen black. The one at every start is gone.
+- In the panel you choose how much one press of a brightness key changes the XDR:
+  1, 2, 5 or 10%.
+- A right click on the desktop offers `Studio Display`, too. In Windows 11 it is
+  under `Show more options`, or appears at once with Shift.
+- `Studio Display` in the Start menu opens the panel and starts the tray if it does
+  not run. So does starting the tray a second time.
+- The panel can have Windows look for a display that it does not find.
+- Slow work, such as reading the brightness over USB, no longer holds up the tray.
+- The reason why a brightness service did not start is in the log.
+- Gone from the menu: refreshing only the display target, the two diagnostic
+  tools, and the text about HDR and brightness. The scripts are still there.
+
+- Separated the brightness of the built-in panel and the XDR. The mirror no
+  longer writes the panel's level to the XDR on start, reconnect, or every two
+  seconds while the XDR is away. Brightness keys set the built-in panel whenever
+  it is lit, and the XDR by 5% per press while only the XDR is lit.
+- Brightness keys no longer stop working on the XDR when the dark built-in panel
+  is at 0% or 100%. The panel gets its own level back when it is lit again.
+- A slider or a short power plan switch on the built-in panel no longer changes
+  the XDR.
+- The tray's external-display slider now also works while HDR is off.
+- If an older Studio Display is connected next to the XDR, the brightness of the
+  XDR is set, not that of the other one.
+- When Windows' management service (WMI) hangs, the brightness keys and the tray
+  wait for five seconds at most. A call used to block them for 20 minutes.
+- A brightness key of an external keyboard is no longer lost when both brightness
+  services use their common marker file at the same moment. A press that the
+  keyboard reports twice within milliseconds counts once.
+- A log that another program has open no longer ends the brightness services or
+  a repair step, and no longer loses lines.
+- `BrightnessKeyBridge.ps1` lost its option `-VerboseConsumerLog`, which wrote
+  every key that was typed to a log.
+- Added `Test-StudioDisplayBrightness.ps1`, which checks these rules on a
+  simulated PC.
+- Rewrote the screenshot guard. It reacts to keys and clipboard changes instead
+  of a timer, no longer starts a PowerShell process every 20 seconds, and uses
+  no processor time while it waits.
+- `Win+Shift+S`, and `PrintScreen` when it opens the snipping overlay, lower the
+  SDR white level at once instead of up to a second later. A picture taken that
+  way is no longer altered. A selection of more than 2.5 seconds used to come
+  out too dark.
+- Pictures from `Alt+PrintScreen` are now corrected, also while the key is held
+  down; they used to stay overexposed. Correcting a 5K picture takes less than
+  0.1 seconds instead of about a second.
+- A picture that is copied after a screenshot is no longer altered.
+- A brightness key or the tray's slider counts during a capture, too. Each display
+  gets its own SDR white level back, also after two quick captures, when another
+  display refuses, when the guard was ended during a capture, and when the
+  display was gone or came back at another port.
+- The passive observer ends two minutes after the last repair, repair log line or
+  display change. Almost half of its runs used to last 20 minutes, because the
+  tray's own log was never quiet. Late and repeated repairs are still recorded
+  to their end.
+- One look of the observer takes about 40 ms instead of two seconds. It no longer
+  starts a PowerShell and lists all devices every ten seconds, and its report has
+  a snapshot only when something changed.
+- The observer's report also has the tray's decisions and the steps of the native
+  HDR recovery. It keeps Chinese text, no longer loses lines while a virus
+  scanner reads it, and knows the idle time after 25 days without a restart.
+- The brightness key trace no longer records normal typing. It used to write the
+  code of every key to a file that stays on disk, so a password typed meanwhile
+  could be read from it. The window now says what is recorded. Old files named
+  `StudioDisplayBrightnessInputTrace-*.log` in the `reports` folder can still
+  hold typed keys and should be deleted.
+- When another program has the trace's log open, the trace no longer ends and
+  still passes every key on.
+- Added `Test-StudioDisplayScreenshotGuard.ps1` and
+  `Test-StudioDisplayDiagnostics.ps1`.
+- Fixed the installer deleting the auto-start entries of all other programs.
+  Every installation until now emptied the user's Windows `Run` key first.
+- The installer checks all files before it stops the old version, never
+  interrupts a running repair, and changes nothing when the old version cannot be
+  stopped. It leaves one auto-start entry of its own instead of two, and a repair
+  task that the user disabled stays disabled.
+- The controller no longer mistakes another program for its tray or a worker
+  after Windows reused a process id, and never ends such a program.
+- Stopping also works while the tray runs with administrator rights, includes
+  the screenshot guard, and says so when something is still running.
+- All scripts now start from a user folder with spaces or square brackets, and
+  repair tools also from one with non-ASCII characters.
+- A repair step that times out is ended together with the programs it started.
+  Before, the Apple USB step went on in the background during the next steps.
+- Stopping brightness control or the screenshot guard in the tray menu lasts
+  until it is started again. The tray used to restart them after three seconds.
+- The tray starts its workers together and without freezing its menu. It also
+  restarts them after a repair, so that they keep the tray's own rights.
+- A tray with administrator rights that starts before the taskbar gets its icon,
+  too.
+- An error that ends the tray is shown and logged. Before, the icon was missing
+  without a word.
+- The HDR identity rollback tool is no longer installed or released.
+- Registering the repair task removes `StudioDisplayHotPlugHdrRecovery`, a task
+  of an earlier version whose script no longer exists.
+- The tray, its workers and the repair no longer run with the low priority of a
+  scheduled task. After a sign-in task had started them, a brightness key could
+  take more than half a minute on a busy PC.
+- Added `Test-StudioDisplayLifecycle.ps1`.
+- HDR recovery also works with the laptop lid closed. Before, it ended at once
+  with an error because it could not use the built-in panel.
+- The repair changes only what does not work. It no longer reinstalls the monitor
+  driver in every run, and it restarts the display's Apple USB interfaces only if
+  the brightness cannot be read. That step took 96 seconds on average and never
+  brought HDR back.
+- The repair waits for the display instead of for fixed times, and reads its
+  state within milliseconds.
+- The tray's menu no longer freezes every six seconds, and the tray no longer
+  starts a new process for every check of the display. While it can only wait for
+  a new connection, it looks at the display ever more rarely.
+- A state that Windows does not report clearly no longer starts a repair.
+- Automatic repair pauses while the screen is off, runs at most 8 times within an
+  hour, and waits after Windows went down during a repair. A repair that could
+  not do anything no longer uses up a try.
+- While the PIN page or a UAC prompt is open, Windows refuses to change the
+  layout, the resolution, and HDR. The tray now waits until it is gone instead of
+  using up its tries.
+- HDR recovery also works with a Turkish or Azerbaijani regional format.
+- A resolution or HDR setting that the user or a game changes stays as it is.
+- One notice tells how an automatic repair with a black screen ended.
+- The repair of HDR from the menu also works while the built-in panel is lit. It
+  used to end at once.
+- If the screen stays black after the first restart of the display link, the
+  repair restarts it a second time.
+- The simple mode that `Space` chooses in the progress window waits up to a minute
+  for the XDR and never changes the resolution of the built-in panel. The tray
+  leaves it alone until the display is connected again.
+- Windows no longer skips the monitor driver when it is installed twice on the
+  same day.
+- A repair task that the user disabled stays disabled.
+- The one-click repair no longer starts a second repair if the automatic one
+  began while its question was open.
+- The details window and the tray show the same texts and progress.
+- `Refresh-StudioDisplayXdrLink.ps1` never sends the graphics reset hotkey and
+  never opens the Windows projection window. Its options `-SkipGraphicsHotkey`,
+  `-AllowGraphicsHotkey` and `-AllowDisplaySwitchRefresh` are gone, and so is
+  `-IncludeDxDiag` of `Set-StudioDisplayHdrState.ps1`.
+- The controller's log starts a new file at 8 MB and keeps one old one. Of the
+  automatic repair reports, the newest 50 of each kind stay.
+- `Test-StudioDisplayHotplugAutomation.ps1` tells what you have switched off in the
+  panel, or a second lit display that you want, as information and not as a fault.
+- `Test-StudioDisplayHotplugAutomation.ps1` checks the installed controller and
+  the display in two seconds and tells the result in plain words. It replaces
+  `Test-StudioDisplayOfflineMaintenanceGuards.ps1`, which is gone.
+- Added `Test-StudioDisplayRepairFlow.ps1`, `Test-StudioDisplayAutomation.ps1`
+  and `Test-StudioDisplayTray.ps1`. They run the repair, the automatic part and
+  the tray menu on a simulated PC.
+
+The entries below are from August 2026, while the repair was being developed.
+Where they differ from the ones above, the ones above apply.
+
 - Merged the local Studio Display manager worktree with the historical
   `StudioDisplayXdrWinController` GitHub repository without force-pushing or
   discarding release assets, so the cloud repository can carry the latest repair
   logic plus README/docs/release tooling in one history.
-- Added `Test-StudioDisplayOfflineMaintenanceGuards.ps1` to verify offline
-  maintenance safety: source/installed hashes, PowerShell parser health,
-  persisted Apple USB reboot-required HDR-gate handling, brightness workers, and
-  latest passive-observer stability.
 - Made HDR monitor-identity rollback opt-in. When the controller is already in
   the Apple USB reboot-required gate, automatic repair now preserves the current
   monitor identity and skips driver delete/reinstall churn instead of attempting
@@ -32,9 +220,8 @@
 - Blocked deep repair directly from a persisted Apple USB reboot-required gate
   even when a transient probe is partially degraded, preventing direct launcher
   calls from surfacing UAC/elevation prompts while the controller is waiting.
-- Installed `HdrScreenshotGuard.ps1` and the offline maintenance guard through
-  the release installer so fresh GitHub clones match the local running
-  controller component set.
+- Installed `HdrScreenshotGuard.ps1` through the release installer so fresh
+  GitHub clones match the local running controller component set.
 - Recovered brightness worker lifecycle management from stale/no-pid mutex
   states. The tray and integrated repair can now adopt uniquely identifiable
   `SystemBrightnessMirror`/`BrightnessKeyBridge` workers, avoid duplicate

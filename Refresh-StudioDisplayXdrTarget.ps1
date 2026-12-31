@@ -12,12 +12,14 @@ $statusScript = Join-Path $PSScriptRoot "StudioDisplayRepairStatus.ps1"
 $hdrCommand = Join-Path $PSScriptRoot "Set-StudioDisplayHdrState.ps1"
 $windowsPowerShell = Join-Path $env:WINDIR "System32\WindowsPowerShell\v1.0\powershell.exe"
 
+. (Join-Path $PSScriptRoot "StudioDisplayState.ps1")
+
 function Write-TargetRefreshLog {
     param([string]$Message)
 
     $line = "{0:yyyy-MM-dd HH:mm:ss.fff} {1}" -f (Get-Date), $Message
     Write-Host $line
-    Add-Content -LiteralPath $logPath -Value $line -Encoding utf8
+    Add-StudioDisplayLogLine -Path $logPath -Line $line -MaximumBytes ([long]::MaxValue)
 }
 
 function Write-TargetRefreshProgress {
@@ -84,7 +86,8 @@ $recordProgress = $false
 $report = $null
 $exitCode = 1
 try {
-    try { $hasMutex = $mutex.WaitOne(0) }
+    # The tray looks at this mutex for an instant now and then.
+    try { $hasMutex = $mutex.WaitOne(500) }
     catch [System.Threading.AbandonedMutexException] { $hasMutex = $true }
     if (-not $hasMutex) { throw "An XDR target refresh is already running." }
     if (-not $Apply) { throw "Run with -Apply to explicitly refresh the Studio Display XDR monitor." }

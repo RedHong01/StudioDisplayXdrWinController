@@ -1,0 +1,1 @@
+[{"wait":1200},{"eval":"JSON.stringify({gaps: SDM.langGaps(), langs: Object.keys(SDM.T), took: SDM.order.map(l=>SDM.T[l].sum.took(2,95)), wait: SDM.order.map(l=>SDM.T[l].stage.wait[1]), dur: SDM.order.map(l=>[7,60,95].map(s=>SDM.T[l].span(s)).join('/')) })"}]

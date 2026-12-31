@@ -1,0 +1,34 @@
+@say first look, nothing clicked, animations as Windows has them
+@eval
+'still: ' + SDM.still + ', section 1 plays: ' + LANGS.same.st.on + '/' + LANGS.same.st.seen + ', scene ' + LANGS.same.st.k + ' x=' + Math.round(LANGS.same.st.x) + ', page ' + document.documentElement.scrollWidth + '/' + innerWidth + ', height ' + document.documentElement.scrollHeight
+@shot langs-r1-a.png
+@wait 4500
+@eval
+'scene ' + LANGS.same.st.k + ' x=' + Math.round(LANGS.same.st.x)
+@shot langs-r1-b.png
+@eval
+document.querySelector('#film').scrollIntoView({behavior:'instant'}); 1
+@wait 2500
+@eval
+'film plays: ' + LANGS.film.st.on + '/' + LANGS.film.st.seen + ' ' + LANGS.film.st.film + ' x=' + Math.round(LANGS.film.st.x) + ' lang ' + LANGS.film.st.lang
+@shot langs-r1-c.png
+@eval
+document.querySelector('#try').scrollIntoView({behavior:'instant'}); 1
+@wait 1800
+@shot langs-r1-d.png
+@eval
+document.querySelector('#all').scrollIntoView({behavior:'instant'}); 1
+@wait 1500
+@shot langs-r1-e.png
+@eval
+document.querySelector('#words').scrollIntoView({behavior:'instant'}); 1
+@wait 1500
+@shot langs-r1-f.png
+@eval
+document.querySelector('#terms').scrollIntoView({behavior:'instant'}); 1
+@wait 900
+@shot langs-r1-g.png
+@eval
+scrollTo({top: 1e9, behavior: 'instant'}); 1
+@wait 500
+@shot langs-r1-h.png

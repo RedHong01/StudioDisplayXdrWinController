@@ -1,0 +1,6 @@
+[{"wait":900},{"eval":"LANGS.same.go(false); LANGS.film.go(false); LANGS.same.pick('failed', true); LANGS.speak('es','bar'); SDM.order.map((l) => l + ' ' + l).length + ' w=' + document.documentElement.scrollWidth"},{"wait":300},{"shot":"langs-e1.png","clip":"document.querySelector('.wrap')"},
+{"eval":"document.querySelector('#film').scrollIntoView({behavior:'instant'}); LANGS.film.pick('replug'); LANGS.film.jump(16500); 1"},{"wait":500},{"shot":"langs-e2.png"},
+{"eval":"document.querySelector('#try .dt').scrollIntoView({behavior:'instant', block:'start'}); LANGS.desk.go('icon'); LANGS.desk.go('icon:menu'); LANGS.desk.go('menu:more'); 1"},{"wait":900},{"shot":"langs-e3.png"},
+{"eval":"document.querySelector('#all').scrollIntoView({behavior:'instant'}); 1"},{"wait":900},{"shot":"langs-e4.png"},
+{"eval":"document.querySelector('#words').scrollIntoView({behavior:'instant'}); 1"},{"wait":1200},{"shot":"langs-e5.png"},
+{"eval":"document.querySelector('#terms').scrollIntoView({behavior:'instant'}); 1"},{"wait":600},{"shot":"langs-e6.png"}]

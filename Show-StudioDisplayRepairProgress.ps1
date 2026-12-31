@@ -19,9 +19,9 @@ $scriptRoot = $PSScriptRoot
 $reportsRoot = Join-Path $scriptRoot "reports"
 $integratedRepairScript = Join-Path $scriptRoot "Repair-StudioDisplayIntegrated.ps1"
 $externalModeRepairScript = Join-Path $scriptRoot "Repair-StudioDisplayExternalMode.ps1"
-$fastFallbackStateFile = Join-Path $scriptRoot "StudioDisplayFastVisibleFallbackState.json"
-$powershellExe = if (Test-Path -LiteralPath (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe")) { Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe" } else { Join-Path $PSHOME "powershell.exe" }
+. (Join-Path $scriptRoot "StudioDisplayProcess.ps1")
 . (Join-Path $scriptRoot "StudioDisplayRepairStatus.ps1")
+. (Join-Path $scriptRoot "StudioDisplaySettings.ps1")
 $hdrSettingsGuidance = "在 Windows 设置的「屏幕」中选中外屏，打开「HDR」，再从显示器列表选择「StudioDisplay」查看 HDR 开关。"
 
 function Format-RepairMonitorTime {
@@ -206,22 +206,8 @@ if (-not $LogPath) {
     $LogPath = Join-Path $reportsRoot ("StudioDisplayIntegratedRepair-{0}.log" -f (Get-Date -Format "yyyyMMdd-HHmmss"))
 }
 
-function Test-IsAdministrator {
-    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
-    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-}
-
 function Start-ElevatedProgressHost {
-    $arguments = @(
-        "-Sta",
-        "-NoProfile",
-        "-ExecutionPolicy", "Bypass",
-        "-File", "`"$PSCommandPath`"",
-        "-Reason", "`"$Reason`"",
-        "-LogPath", "`"$LogPath`""
-    )
-
+    $arguments = @("-Reason", "`"$Reason`"", "-LogPath", "`"$LogPath`"")
     foreach ($switchName in @(
             "Apply",
             "EnsureBootCampMonitorDriver",
@@ -233,7 +219,7 @@ function Start-ElevatedProgressHost {
         }
     }
 
-    Start-Process -FilePath $powershellExe -WorkingDirectory $scriptRoot -Verb RunAs -ArgumentList $arguments -ErrorAction Stop
+    Start-StudioDisplayScript -Path $PSCommandPath -Arguments $arguments -Sta -Elevated | Out-Null
 }
 
 if ($Apply -and -not (Test-IsAdministrator)) {
@@ -243,7 +229,7 @@ if ($Apply -and -not (Test-IsAdministrator)) {
     }
     catch {
         [System.Windows.Forms.MessageBox]::Show(
-            "没有获得管理员权限，无法执行需要 USB4/HDR/Apple HID 修复的一键管线。请重新点击一键修复并在 UAC 中确认允许。`r`n`r`n$($_.Exception.Message)",
+            "没有获得管理员权限，所以没有开始修复。请再运行一次，并在 Windows 的权限提示中选择允许。`r`n`r`n$($_.Exception.Message)",
             "Studio Display XDR Win Controller",
             [System.Windows.Forms.MessageBoxButtons]::OK,
             [System.Windows.Forms.MessageBoxIcon]::Warning
@@ -257,12 +243,7 @@ function Start-IntegratedRepair {
         throw "Integrated repair script is missing: $integratedRepairScript"
     }
 
-    $arguments = @(
-        "-NoProfile",
-        "-ExecutionPolicy", "Bypass",
-        "-File", "`"$integratedRepairScript`"",
-        "-LogPath", "`"$LogPath`""
-    )
+    $arguments = @("-LogPath", "`"$LogPath`"")
 
     if ($Apply) {
         $arguments += "-Apply"
@@ -276,11 +257,15 @@ function Start-IntegratedRepair {
     if ($RestartAppleUsb4Router) {
         $arguments += "-RestartAppleUsb4Router"
     }
-    if ($RecoverXdrNativeHdr) {
-        $arguments += @("-RecoverXdrNativeHdr", "-RequireConfirmedXdr")
+    # HDR that the user has switched off stays off.
+    if ((Get-StudioDisplaySettings -Root $scriptRoot).HdrOffByUser) {
+        $arguments += "-SkipHdr"
+    }
+    elseif ($RecoverXdrNativeHdr) {
+        $arguments += "-RecoverXdrNativeHdr"
     }
 
-    return Start-Process -FilePath $powershellExe -WorkingDirectory $scriptRoot -WindowStyle Hidden -ArgumentList $arguments -PassThru
+    return (Start-StudioDisplayScript -Path $integratedRepairScript -Arguments $arguments)
 }
 
 function Play-RepairAudioFeedback {
@@ -370,25 +355,10 @@ $hint.Location = New-Object System.Drawing.Point(28, 292)
 [void]$form.Controls.Add($fallbackButton)
 [void]$form.Controls.Add($closeButton)
 
-function Write-FastFallbackState {
-    param(
-        [string]$Status,
-        [string]$Message
-    )
-
-    try {
-        [pscustomobject]@{
-            Version = 1
-            UpdatedAt = (Get-Date).ToString("o")
-            Status = $Status
-            Message = $Message
-            Reason = $Reason
-        } |
-            ConvertTo-Json -Depth 3 |
-            Set-Content -LiteralPath $fastFallbackStateFile -Encoding ascii
-    }
-    catch {
-    }
+# Tells the tray that the user has chosen the simple display mode, so that it does not repair it away.
+function Save-FastFallback {
+    try { $null = Set-StudioDisplaySettings -Root $scriptRoot -Change @{ Accepted = "Fallback"; AcceptedAt = Get-Date } }
+    catch { Write-Verbose "Could not save the choice: $($_.Exception.Message)" }
 }
 
 function Start-FastVisibleFallback {
@@ -397,17 +367,18 @@ function Start-FastVisibleFallback {
     }
 
     $script:fastFallbackRequested = $true
+    $script:fastFallbackUntil = (Get-Date).AddSeconds(60)
+    $timer.Start() # The end of the repair has stopped it.
     $fallbackButton.Enabled = $false
     $stageLabel.Text = "用户按下 Space：停止等待 Boot Camp-style HDR，先恢复可见 fallback"
-    $hint.Text = '正在切换兼容显示模式。之后可从托盘选择「恢复 XDR 原生 HDR 与 5K60」。'
+    $hint.Text = '正在切换兼容显示模式。之后可以在托盘的面板里点「恢复 5K60」。'
     $progress.Style = "Marquee"
     $progress.MarqueeAnimationSpeed = 35
     Play-RepairAudioFeedback -Kind Fallback
-    Write-FastFallbackState -Status "Requested" -Message "User requested fast visible fallback with Space."
 
     try {
         if ($script:repairProcess -and -not $script:repairProcess.HasExited) {
-            Stop-Process -Id $script:repairProcess.Id -Force -ErrorAction SilentlyContinue
+            Stop-StudioDisplayProcessTree -Process $script:repairProcess | Out-Null
         }
     }
     catch {
@@ -417,18 +388,16 @@ function Start-FastVisibleFallback {
         $stageLabel.Text = "快速 fallback 失败：缺少 Repair-StudioDisplayExternalMode.ps1"
         $progress.Style = "Continuous"
         $progress.Value = 0
-        Write-FastFallbackState -Status "Failed" -Message "External mode repair script missing."
         Play-RepairAudioFeedback -Kind Warning
         $closeButton.Enabled = $true
         return
     }
 
     try {
-        $fallbackArguments = @(
-            "-NoProfile",
-            "-ExecutionPolicy", "Bypass",
-            "-File", "`"$externalModeRepairScript`"",
+        # Naming the display keeps the switch away from the built-in panel while the XDR is not there.
+        $script:fallbackArguments = @(
             "-Topology", "External",
+            "-AppleDisplayProfile", "StudioDisplayXDR",
             "-Width", "2560",
             "-Height", "1440",
             "-RefreshRate", "60",
@@ -440,14 +409,12 @@ function Start-FastVisibleFallback {
             "-SkipSafetyMode"
         )
 
-        $script:fastFallbackProcess = Start-Process -FilePath $powershellExe -WorkingDirectory $scriptRoot -WindowStyle Hidden -ArgumentList $fallbackArguments -PassThru
-        Write-FastFallbackState -Status "Running" -Message "Fast visible fallback process started."
+        $script:fastFallbackProcess = Start-StudioDisplayScript -Path $externalModeRepairScript -Arguments $script:fallbackArguments
     }
     catch {
         $stageLabel.Text = "快速 fallback 启动失败：$($_.Exception.Message)"
         $progress.Style = "Continuous"
         $progress.Value = 0
-        Write-FastFallbackState -Status "Failed" -Message $_.Exception.Message
         Play-RepairAudioFeedback -Kind Warning
         $closeButton.Enabled = $true
     }
@@ -475,19 +442,23 @@ $timer.Add_Tick({
     try {
         if ($script:fastFallbackRequested) {
             if ($script:fastFallbackProcess -and $script:fastFallbackProcess.HasExited) {
+                if ($script:fastFallbackProcess.ExitCode -eq 4 -and (Get-Date) -lt $script:fastFallbackUntil) {
+                    # The display link is still being rebuilt, so the XDR is not there yet.
+                    $script:fastFallbackProcess = Start-StudioDisplayScript -Path $externalModeRepairScript -Arguments $script:fallbackArguments
+                    return
+                }
                 $script:finished = $true
                 $closeButton.Enabled = $true
                 $progress.Style = "Continuous"
                 if ($script:fastFallbackProcess.ExitCode -eq 0) {
                     $progress.Value = 100
-                    $stageLabel.Text = "已切换兼容显示模式。需要 HDR 时请从托盘选择「恢复 XDR 原生 HDR 与 5K60」。"
-                    Write-FastFallbackState -Status "Completed" -Message "Fast visible fallback completed."
+                    $stageLabel.Text = "已切换兼容显示模式。需要 HDR 时，在托盘的面板里点「恢复 5K60」。"
+                    Save-FastFallback
                     Play-RepairAudioFeedback -Kind Done
                 }
                 else {
                     $progress.Value = 0
                     $stageLabel.Text = "快速 fallback 退出：ExitCode=$($script:fastFallbackProcess.ExitCode)，请查看日志"
-                    Write-FastFallbackState -Status "Failed" -Message "Fast visible fallback exited with code $($script:fastFallbackProcess.ExitCode)."
                     Play-RepairAudioFeedback -Kind Warning
                 }
                 $timer.Stop()

@@ -1,0 +1,1 @@
+[{"wait":900,"eval":"DUO.go(false); F.go(false); PIC([['de','replug'],['de','reboot'],['de','multi'],['de','failed2'],['de','perm'],['de','keysOff']])"},{"shot":"de1.png","clip":"document.querySelector('#pic')"}]

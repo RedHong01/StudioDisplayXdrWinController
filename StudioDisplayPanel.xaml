@@ -1,0 +1,156 @@
+<!-- What the panel, the menu and the brightness hint look like; StudioDisplayPanel.ps1 fills them. Every sheet leaves 60
+     around it for its shadow and gets its width from Set-LookSheets, because it is not the same in every language. The
+     texts, the brushes and the controls come from the theme. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- The panel stands on the lower edge of its window, which is as high as the highest panel. -->
+  <DataTemplate x:Key="Panel">
+    <Grid x:Name="Stage">
+      <Grid x:Name="Reveal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+        <Grid x:Name="Shadow" Margin="0,0,0,-48" IsHitTestVisible="False"/>
+        <Border x:Name="Sheet" Margin="60,60,60,12" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Rule}" BorderThickness="1"
+                Focusable="True" FocusVisualStyle="{x:Null}" KeyboardNavigation.IsTabStop="False" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="None"
+                AutomationProperties.Name="Studio Display XDR">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="88"/><ColumnDefinition/></Grid.ColumnDefinitions>
+
+            <Grid x:Name="Band" ClipToBounds="True">
+              <Rectangle x:Name="Wash" Visibility="Collapsed" RenderTransformOrigin="0,1"/>
+              <Grid Margin="0,0,1,0">
+                <Grid x:Name="Word" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,22,0,0"/>
+                <Grid x:Name="Tail" VerticalAlignment="Bottom" Height="148" Margin="0,0,0,20">
+                  <TextBlock x:Name="Machine" Text="Studio Display XDR" Style="{DynamicResource Text.Machine}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-0.5" TextOptions.TextFormattingMode="Ideal">
+                    <TextBlock.LayoutTransform><RotateTransform Angle="90"/></TextBlock.LayoutTransform>
+                  </TextBlock>
+                  <StackPanel x:Name="Percent" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Opacity="0" Margin="0,0,0,7">
+                    <TextBlock Text="{Binding Value, ElementName=Progress, StringFormat=0}" Style="{DynamicResource Text.Percent}"/>
+                    <TextBlock x:Name="PercentUnit" Margin="-1,0,0,0" Style="{DynamicResource Text.PercentUnit}"/>
+                  </StackPanel>
+                </Grid>
+              </Grid>
+              <Rectangle Width="1" HorizontalAlignment="Right" Fill="{DynamicResource Rule}"/>
+            </Grid>
+
+            <Grid Grid.Column="1">
+              <!-- For screen readers only: they do not read what is collapsed, so these are there and cannot be seen. -->
+              <TextBlock x:Name="Say" Opacity="0" IsHitTestVisible="False" Width="1" Height="1" HorizontalAlignment="Left" VerticalAlignment="Top" AutomationProperties.LiveSetting="Polite"/>
+              <ProgressBar x:Name="Progress" Maximum="100" Opacity="0" IsHitTestVisible="False" Width="1" Height="1" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed"/>
+              <StackPanel>
+                <StackPanel x:Name="Rows" Margin="0,12,0,0"/>
+
+                <!-- The external display: the line turns the corner and becomes its slider. -->
+                <Grid x:Name="Bright" Height="94">
+                  <TextBlock x:Name="ExternalName" Margin="52,10,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Style="{DynamicResource Text.Row}"/>
+                  <TextBlock x:Name="ExternalKind" Margin="52,34,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Style="{DynamicResource Text.Caption}"/>
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,21,0">
+                    <TextBlock x:Name="ExternalNumber" Style="{DynamicResource Text.Number}"/>
+                    <TextBlock x:Name="ExternalUnit" Style="{DynamicResource Text.NumberUnit}"/>
+                  </StackPanel>
+                  <Grid x:Name="ExternalTrack" Margin="24,53,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                </Grid>
+                <Grid x:Name="NoteBox" Margin="52,0,22,10" MinHeight="20">
+                  <TextBlock x:Name="Note" Style="{DynamicResource Text.Note}" TextWrapping="Wrap" LineStackingStrategy="MaxHeight"/>
+                </Grid>
+
+                <!-- The built-in panel: another display, another control. It does not hang on the line. -->
+                <Grid x:Name="Inner" Height="62" Margin="52,0,22,0">
+                  <Rectangle Height="1" VerticalAlignment="Top" Fill="{DynamicResource Faint}"/>
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Margin="0,9,0,0">
+                    <TextBlock x:Name="InternalName" VerticalAlignment="Top" Style="{DynamicResource Text.Row}"/>
+                    <TextBlock x:Name="InternalNote" VerticalAlignment="Top" Margin="10,4,0,0" Style="{DynamicResource Text.Caption}"/>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,-0.5,0">
+                    <TextBlock x:Name="InternalNumber" Style="{DynamicResource Text.Small}"/>
+                    <TextBlock x:Name="InternalUnit" Margin="1,0,0,0" Style="{DynamicResource Text.SmallUnit}"/>
+                  </StackPanel>
+                  <Grid x:Name="InternalTrack" Margin="0,29,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                </Grid>
+
+                <!-- Three links, or a question in their place. -->
+                <Rectangle Height="1" Fill="{DynamicResource Rule}"/>
+                <Border x:Name="Ask" ClipToBounds="True" Visibility="Collapsed">
+                  <StackPanel x:Name="AskBody" Margin="22,14,22,16">
+                    <TextBlock x:Name="AskTitle" Style="{DynamicResource Text.Title}" TextWrapping="Wrap" HorizontalAlignment="Left" Margin="0,0,0,2"/>
+                    <TextBlock x:Name="AskText" Style="{DynamicResource Text.Body}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
+                    <Grid x:Name="AskActs" Margin="0,12,0,0"/>
+                  </StackPanel>
+                </Border>
+                <Grid x:Name="Links" Margin="22,7,22,9"/>
+              </StackPanel>
+            </Grid>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+  </DataTemplate>
+
+  <!-- A row carries its part of the line, from its own mark to that of the next row. The last one goes on to the slider:
+       StudioDisplayPanel.ps1 makes its line 54 longer. -->
+  <DataTemplate x:Key="Row">
+    <Grid x:Name="Row">
+      <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Border x:Name="Dash" Grid.RowSpan="2" Width="1" HorizontalAlignment="Left" Margin="25,19,0,-19" ClipToBounds="True" IsHitTestVisible="False">
+        <Line Y2="1" Stretch="Fill" Margin="-1,-1.5" StrokeThickness="3" StrokeDashArray="1 1.33333" Stroke="{DynamicResource Muted}"/>
+      </Border>
+      <Rectangle x:Name="Line" Grid.RowSpan="2" Width="3" HorizontalAlignment="Left" Margin="24,19,0,-19" Fill="{DynamicResource Strong}" IsHitTestVisible="False"/>
+      <Rectangle x:Name="Thin" Width="20" Height="1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="24,19,0,0" Fill="{DynamicResource Muted}" IsHitTestVisible="False"/>
+      <Rectangle x:Name="Mark" Width="20" Height="3" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="24,19,0,0" Fill="{DynamicResource Strong}" IsHitTestVisible="False"/>
+      <Grid x:Name="Square" Width="15" Height="15" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="18,13,0,0" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
+        <Rectangle x:Name="Gap" Margin="-5" Fill="{DynamicResource Paper}"/>
+        <Border x:Name="Box" BorderBrush="{DynamicResource Strong}" BorderThickness="1"/>
+      </Grid>
+      <Button x:Name="Head" Height="40" Margin="46,0,16,0" Style="{DynamicResource RowHead}">
+        <Grid Height="40">
+          <TextBlock x:Name="Label" Margin="6,8,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Style="{DynamicResource Text.Row}"/>
+          <Rectangle x:Name="Under" Height="1" Width="{Binding ActualWidth, ElementName=Label}" Margin="6,30,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{Binding Foreground, ElementName=Label}"/>
+          <Grid x:Name="Value" Height="16" Margin="0,14,6,0" HorizontalAlignment="Right" VerticalAlignment="Top" ClipToBounds="True"/>
+        </Grid>
+      </Button>
+      <Border x:Name="More" Grid.Row="1" Margin="46,0,16,0" ClipToBounds="True" Visibility="Collapsed">
+        <StackPanel x:Name="Body" Margin="6,0,6,14"/>
+      </Border>
+    </Grid>
+  </DataTemplate>
+
+  <!-- The two pages of the menu share a window: the second one stands on the left of the first, 44 higher. -->
+  <DataTemplate x:Key="Menu">
+    <Grid x:Name="Stage">
+      <Grid x:Name="Sheet" HorizontalAlignment="Left" VerticalAlignment="Bottom" Focusable="True" FocusVisualStyle="{x:Null}" KeyboardNavigation.IsTabStop="False" KeyboardNavigation.TabNavigation="None" KeyboardNavigation.DirectionalNavigation="None">
+        <Grid x:Name="First" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+          <Grid x:Name="FirstShadow" Margin="0,0,0,-48" IsHitTestVisible="False"/>
+          <Border Margin="60,60,60,12" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Rule}" BorderThickness="1">
+            <StackPanel x:Name="FirstPage" Margin="0,7"/>
+          </Border>
+        </Grid>
+        <Grid x:Name="Second" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,0,44" Visibility="Collapsed">
+          <Grid x:Name="SecondShadow" Margin="0,0,0,-48" IsHitTestVisible="False"/>
+          <Border Margin="60,60,60,12" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Rule}" BorderThickness="1">
+            <StackPanel x:Name="SecondPage" Margin="0,7"/>
+          </Border>
+        </Grid>
+      </Grid>
+    </Grid>
+  </DataTemplate>
+
+  <!-- The hint is the part of the panel that belongs to the external display. -->
+  <DataTemplate x:Key="Hint">
+    <Grid x:Name="Stage" IsHitTestVisible="False">
+      <Grid x:Name="Reveal" Height="224" HorizontalAlignment="Left" VerticalAlignment="Top">
+        <Grid x:Name="Shadow"/>
+        <Border x:Name="Sheet" Margin="60" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Rule}" BorderThickness="1">
+          <Grid>
+            <TextBlock x:Name="Say" Opacity="0" Width="1" Height="1" HorizontalAlignment="Left" VerticalAlignment="Top" AutomationProperties.LiveSetting="Polite"/>
+            <Rectangle x:Name="Line" Width="3" Height="75" Margin="24,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource Strong}"/>
+            <TextBlock x:Name="ExternalName" Margin="52,12,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Style="{DynamicResource Text.Row}"/>
+            <TextBlock x:Name="ExternalKind" Margin="52,36,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Style="{DynamicResource Text.Caption}"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,11,21,0">
+              <TextBlock x:Name="ExternalNumber" Style="{DynamicResource Text.Number}"/>
+              <TextBlock x:Name="ExternalUnit" Style="{DynamicResource Text.NumberUnit}"/>
+            </StackPanel>
+            <Grid x:Name="ExternalTrack" Margin="24,55,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+  </DataTemplate>
+</ResourceDictionary>

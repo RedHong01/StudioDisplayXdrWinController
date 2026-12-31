@@ -1,0 +1,928 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Studio Display XDR 托盘工具：界面初稿</title>
+<style>
+/* 共用的颜色、字体和基础元件。数值来自作品集网站的样式表，深色是对调延伸。 */
+
+/* 只引用本机已装字体，不下载任何文件。EB Garamond 和 Courier Prime 装上后会自动优先使用。 */
+@font-face {
+  font-family: "Red Latin"; font-style: normal; font-weight: 100 900;
+  src: local("EBGaramond-Regular"), local("EB Garamond"), local("GaramondPremrPro-Capt"), local("Garamond Premier Pro Caption"), local("Garamond");
+  unicode-range: U+20-7E, U+A0-FF, U+2013; size-adjust: 107%;
+}
+@font-face {
+  font-family: "Red Display"; font-style: normal; font-weight: 100 900;
+  src: local("EBGaramond-Regular"), local("EB Garamond"), local("GaramondPremrPro-Disp"), local("Garamond Premier Pro Display"), local("Garamond");
+  unicode-range: U+20-7E, U+A0-FF, U+2013; size-adjust: 107%;
+}
+@font-face {
+  font-family: "Red Display"; font-style: italic; font-weight: 100 900;
+  src: local("EBGaramond-Italic"), local("EB Garamond Italic"), local("GaramondPremrPro-It"), local("Garamond Premier Pro Italic"), local("Garamond Italic"), local("Garamond-Italic");
+  unicode-range: U+20-7E, U+A0-FF, U+2013;
+}
+@font-face {
+  font-family: "Red Mono"; font-style: normal; font-weight: 100 900;
+  src: local("CourierPrime-Regular"), local("Courier Prime"), local("CourierNewPSMT"), local("Courier New");
+  unicode-range: U+20-7E, U+A0-FF, U+2013;
+}
+
+:root {
+  --serif: "Red Latin", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+  --display: "Red Display", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+  --mono: "Red Mono", "Noto Serif SC", "SimSun", monospace;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+  --act: #f4a000;    /* 需要你动手 */
+  --fail: #ff514d;   /* 没修好 */
+  --done: #1ed860;   /* 刚修好 */
+  --on: #001122;     /* 色带上的字 */
+}
+
+.t-light {
+  --paper: #f8f7f5; --soft: #efede9; --ink: #454545; --strong: #001122;
+  --muted: rgb(0 17 34 / .66); --rule: #001122; --faint: rgb(0 17 34 / .26); --inv: #f8f7f5;
+  --desk: #d3d6d8; --bar: #eceded; --shadow: 0 1px 2px rgb(0 17 34 / .12), 0 18px 40px -12px rgb(0 17 34 / .34);
+  color-scheme: light;
+}
+.t-dark {
+  --paper: #001122; --soft: #0d2033; --ink: #d9d7d2; --strong: #f8f7f5;
+  --muted: rgb(248 247 245 / .68); --rule: rgb(248 247 245 / .82); --faint: rgb(248 247 245 / .3); --inv: #001122;
+  --desk: #27303a; --bar: #0b1017; --shadow: 0 1px 2px rgb(0 0 0 / .5), 0 18px 40px -12px rgb(0 0 0 / .7);
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; }
+button:disabled { cursor: default; }
+p, h1, h2, h3, h4, dl, dd, ol, ul { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+
+/* 面板和窗口的外壳：直角、1px 边线 */
+.shell {
+  position: relative; background: var(--paper); color: var(--ink); font-family: var(--serif);
+  font-size: 14px; line-height: 21px; font-variant-numeric: lining-nums; border: 1px solid var(--rule);
+  box-shadow: var(--shadow); -webkit-font-smoothing: antialiased; text-align: left;
+}
+.shell :focus { outline: none; }
+.shell :focus-visible { outline: 2px solid var(--strong); outline-offset: 3px; }
+.mono { font-family: var(--mono); font-size: 12.5px; line-height: 16px; letter-spacing: -.01em; }
+.mut { color: var(--muted); }
+.str { color: var(--strong); }
+
+/* 文字按钮：下划线来自网站的 Contact Me */
+.lnk { color: var(--strong); padding: 5px 0; margin: -5px 0; background: linear-gradient(currentColor, currentColor) 0 calc(100% - 4px) / 100% 1px no-repeat; transition: background-size .28s var(--ease); white-space: nowrap; }
+.lnk:hover { background-size: 0 1px; background-position: 100% calc(100% - 4px); }
+/* 主按钮：实心方块 */
+.btn { background: var(--strong); color: var(--inv); padding: 7px 16px 8px; line-height: 20px; white-space: nowrap; transition: box-shadow .16s; }
+.btn:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--strong) 28%, transparent); }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+
+/* 色带：只在需要你动手、没修好、刚修好时出现 */
+.band { border-block: 1px solid var(--rule); }
+.band[data-tone="act"] { --band: var(--act); }
+.band[data-tone="fail"] { --band: var(--fail); }
+.band[data-tone="done"] { --band: var(--done); }
+.band[data-tone="act"], .band[data-tone="fail"], .band[data-tone="done"] {
+  background: var(--band); color: var(--on); --strong: var(--on); --ink: var(--on); --muted: rgb(0 17 34 / .82); --inv: #f8f7f5; --rule: var(--on); --paper: var(--band);
+}
+.band[data-tone="calm"] { background: var(--soft); }
+
+/* 文字开关：开 / 关 */
+.sw { display: inline-flex; gap: 10px; }
+.sw i { font-style: normal; color: var(--muted); padding: 2px 0; border-bottom: 1px solid transparent; }
+.sw[aria-checked="true"] i:first-child, .sw[aria-checked="false"] i:last-child { color: var(--strong); border-bottom-color: currentColor; }
+
+canvas.dots { display: block; image-rendering: pixelated; }
+
+/* 桌面一角，仅用于展示面板的位置 */
+.desk { background: var(--desk); padding: 32px 20px 0; display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; }
+.desk > .shell { margin-bottom: 12px; }
+.bar { align-self: stretch; margin: 0 -20px; height: 48px; background: var(--bar); display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding-right: 14px; color: var(--ink); font: 12px/16px "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif; }
+.bar .ti { width: 32px; height: 32px; display: grid; place-items: center; color: var(--strong); }
+.bar .ti.me { background: color-mix(in srgb, var(--strong) 10%, transparent); }
+.bar .ph { opacity: .45; }
+.bar .ck { margin-left: 8px; text-align: right; }
+.bar svg, .icons svg { display: block; width: 16px; height: 16px; }
+
+@media (prefers-reduced-motion: reduce) { .shell *, .shell { transition: none !important; animation: none !important; } }
+</style>
+<style>
+/* 方向 A 刊头 */
+.a { width: 360px; }
+.a-mast { display: flex; justify-content: space-between; align-items: flex-start; padding: 22px 24px 18px; }
+.a-four { font: 500 53px/56px var(--serif); color: var(--ink); display: grid; margin: -5px 0 0 -2px; }
+.a-name { font: 400 12.4px/16px var(--serif); margin-top: 5px; color: var(--ink); white-space: nowrap; }
+.a-nav { display: flex; flex-direction: column; align-items: flex-end; height: 142px; margin-top: -3px; }
+.a-nav button { text-align: right; font: 400 19px/25px var(--display); color: var(--muted); transition: color .26s; position: relative; }
+.a-nav .cp { display: block; font: 12px/0 var(--mono); height: 0; opacity: 0; clip-path: inset(0 0 0 100%); color: var(--muted); transition: height .3s var(--ease), clip-path .44s var(--ease) .05s, opacity .2s; white-space: nowrap; }
+.a-nav button[aria-selected="true"], .a-nav button:hover { color: var(--strong); }
+.a-nav button[aria-selected="true"] .cp, .a-nav button:hover .cp { height: 17px; line-height: 16px; opacity: 1; clip-path: inset(0 0 0 0); }
+.a-nav:has(button:hover) button[aria-selected="true"]:not(:hover) { color: var(--muted); }
+.a-nav:has(button:hover) button[aria-selected="true"]:not(:hover) .cp { height: 0; line-height: 0; opacity: 0; clip-path: inset(0 0 0 100%); }
+.a-nav .flag { display: inline-block; width: 9px; height: 9px; margin-right: 8px; background: var(--act); vertical-align: 1px; outline: 1px solid var(--strong); }
+.a-nav .flag.idle { background: transparent; }
+.a-rule { height: 1px; background: var(--rule); }
+.a-band { padding: 18px 24px 20px; }
+.a-band h3 { font: 600 24px/32px var(--serif); color: var(--strong); margin-bottom: 6px; letter-spacing: .01em; }
+.a-band .acts { margin-top: 14px; }
+.a-body { padding: 18px 24px 20px; }
+.a-body.tall { min-height: 214px; }
+.a-body p, .a-band p, .a-cols p, .a-big p { text-wrap: pretty; }
+.a-body h3 { font: 400 20px/29px var(--serif); color: var(--strong); margin-bottom: 8px; text-wrap: pretty; }
+.a-line { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.a-note { color: var(--muted); font-size: 13px; line-height: 20px; }
+.a-foot { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--faint); }
+.a-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 24px; margin-top: 16px; }
+.a-facts dt { color: var(--muted); font-size: 13px; line-height: 18px; }
+.a-facts dd { color: var(--strong); font-size: 15px; line-height: 21px; }
+
+/* 压在横线上的数字：滑轨就是那条线 */
+.a-press { position: relative; height: 104px; margin: 0 0 6px; --x: 0px; --stroke: 9px; --size: 96px; --y: 62px; }
+.a-press::before { content: ""; position: absolute; top: var(--y); left: var(--r, 0px); right: 0; height: 1px; background: var(--rule); }
+.a-press::after { content: ""; position: absolute; left: 0; top: calc(var(--y) - 1px); height: 3px; width: var(--x); background: var(--strong); }
+.a-press .n { position: absolute; left: 0; top: 0; z-index: 1; font: italic 400 var(--size)/1.08 var(--display); letter-spacing: -.05em; color: var(--ink); white-space: nowrap; -webkit-text-stroke: var(--stroke) var(--paper); paint-order: stroke fill; user-select: none; padding-right: .06em; background: linear-gradient(var(--paper), var(--paper)) 50% 50% / 84% 40% no-repeat; }
+.a-press .n small { font-size: .36em; letter-spacing: 0; margin-left: .1em; }
+.a-press[role="slider"] { cursor: ew-resize; touch-action: none; }
+.a-press:focus-visible { outline: none; }
+.a-press:focus-visible .n { outline: 2px solid var(--strong); outline-offset: -1px; }
+.a-press[role="slider"]:hover .n, .a-press.drag .n { color: var(--strong); }
+.a-press.dead::before { left: 0; background: repeating-linear-gradient(90deg, var(--muted) 0 6px, transparent 6px 12px); }
+.a-press.dead::after { display: none; }
+
+.kd { font-size: 13px; }
+.a-press.s { height: 54px; margin-bottom: 0; --size: 42px; --stroke: 6px; --y: 31px; }
+.a-press.s.rest::before { background: repeating-linear-gradient(90deg, var(--muted) 0 3px, transparent 3px 7px); left: 0; } .a-press.s.rest::after { display: none; } .a-press.s.rest .n { color: var(--muted); }
+
+/* 修复窗口 */
+.a-win { width: 680px; }
+.cap { display: flex; justify-content: flex-end; height: 32px; }
+.cap button { width: 46px; height: 32px; display: grid; place-items: center; color: var(--strong); }
+.cap button:hover { background: var(--fail); color: #001122; }
+.cap svg { width: 10px; height: 10px; }
+.a-win .a-mast { padding: 0 40px 22px; }
+.a-win .a-four { font-size: 70px; line-height: 75px; }
+.a-win .a-name { font-size: 18px; line-height: 22px; }
+.a-steps { text-align: right; margin-top: -2px; }
+.a-steps li { font: 400 22px/29px var(--display); color: var(--muted); }
+.a-steps li.done { color: var(--ink); }
+.a-steps li.now { color: var(--strong); }
+.a-steps .cp { display: block; font: 12.5px/17px var(--mono); color: var(--muted); }
+.a-steps .tick { font: 12.5px/16px var(--mono); margin-right: 10px; color: var(--muted); }
+.a-win .a-press { height: 158px; margin: 0; --size: 150px; --stroke: 13px; --y: 96px; }
+.a-win .a-press .n { left: 0; }
+.a-cols { display: grid; grid-template-columns: 1.15fr 1fr; gap: 40px; padding: 4px 40px 26px; }
+.a-cols h3 { font: 600 22px/30px var(--serif); color: var(--strong); margin: 2px 0 6px; }
+.a-log li { display: grid; grid-template-columns: 74px 1fr; padding: 5px 0 6px; border-top: 1px solid var(--faint); font-size: 13.5px; line-height: 20px; }
+.a-log li:last-child { color: var(--strong); }
+.a-log .mono { line-height: 20px; }
+.a-win footer { display: flex; justify-content: space-between; align-items: center; padding: 14px 40px 16px; border-top: 1px solid var(--rule); min-height: 64px; }
+.a-big { padding: 24px 40px 26px; }
+.a-big h3 { font: 600 34px/44px var(--serif); color: var(--strong); margin-bottom: 8px; }
+.a-big p { font-size: 15px; line-height: 23px; max-width: 34em; }
+.a-123 { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 12px; }
+.a-123 li { position: relative; padding-top: 86px; font: 600 17px/24px var(--serif); color: var(--strong); }
+.a-123 li::before { content: ""; position: absolute; inset: 58px 0 auto 0; height: 1px; background: var(--rule); }
+.a-123 b { position: absolute; left: 0; top: 0; font: italic 400 88px/1 var(--display); letter-spacing: -.05em; -webkit-text-stroke: 9px var(--paper); paint-order: stroke fill; color: var(--strong); padding-right: .1em; background: linear-gradient(var(--paper), var(--paper)) 0 50% / 84% 40% no-repeat; }
+.a-123 span { display: block; font: 400 13.5px/20px var(--serif); color: var(--ink); }
+</style>
+<style>
+/* 方向 B 显影 */
+.b { width: 362px; }
+.b canvas { max-width: none; }
+.b-pic { border-bottom: 1px solid var(--rule); overflow: hidden; }
+.b-head { display: flex; justify-content: space-between; align-items: flex-end; padding: 16px 24px 14px; }
+.b-head h2 { font: 600 30px/36px var(--serif); color: var(--strong); letter-spacing: .01em; }
+.b-head .mono { text-align: right; padding-bottom: 3px; }
+.b-band { padding: 16px 24px 18px; display: grid; grid-template-columns: 1fr auto; gap: 0 18px; }
+.b-band h3 { font: 600 20px/28px var(--serif); color: var(--strong); margin-bottom: 4px; }
+.b-band p { grid-column: 1 / -1; text-wrap: pretty; }
+.b-band canvas { width: 74px; height: 36px; margin-top: -2px; }
+.b-band .acts { grid-column: 1 / -1; margin-top: 12px; }
+.b-bright { padding: 14px 24px 16px; border-top: 1px solid var(--rule); }
+.b-band + .b-bright { border-top: 0; }
+.b-line { display: flex; justify-content: space-between; align-items: baseline; }
+.b-line .v { font: 26px/30px var(--mono); color: var(--strong); letter-spacing: -.04em; }
+.b-ramp { position: relative; height: 40px; margin: 6px 0 8px; cursor: ew-resize; touch-action: none; }
+.b-ramp canvas { position: absolute; left: 0; top: 8px; width: 312px; height: 24px; }
+.b-ramp i { position: absolute; top: 0; left: var(--x); width: 15px; height: 40px; background: var(--strong); border-inline: 3px solid var(--paper); box-sizing: content-box; margin-left: -3px; }
+.b-ramp:focus-visible { outline: none; }
+.b-ramp:focus-visible i { outline: 2px solid var(--strong); }
+.b-ramp:hover i, .b-ramp.drag i { background: var(--ink); }
+.b-ramp.dead { cursor: default; }
+.b-ramp.dead i { display: none; }
+.b-note { color: var(--muted); font-size: 13px; line-height: 20px; }
+.b-lap { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--faint); } .b-lap .v { font-size: 18px; line-height: 24px; } .b-lap:not(.lit) .v { color: var(--muted); }
+.b-ramp.s { height: 24px; margin: 4px 0 0; } .b-ramp.s canvas { top: 6px; height: 12px; } .b-ramp.s i { width: 9px; height: 24px; }
+.b-rows { border-top: 1px solid var(--rule); padding: 0 24px; }
+.b-rows > div { display: flex; justify-content: space-between; padding: 9px 0 10px; }
+.b-rows > div + div { border-top: 1px solid var(--faint); }
+.b-foot { border-top: 1px solid var(--rule); display: flex; justify-content: space-between; padding: 13px 24px 15px; }
+.b-legend { padding: 4px 24px 8px; }
+.b-legend li { display: grid; grid-template-columns: 48px 1fr; gap: 16px; padding: 13px 0 14px; }
+.b-legend li + li { border-top: 1px solid var(--faint); }
+.b-legend canvas { width: 48px; height: 48px; margin-top: 3px; outline: 1px solid var(--faint); }
+.b-legend b { font: 600 15px/22px var(--serif); color: var(--strong); display: block; }
+.b-legend p { font-size: 13px; line-height: 20px; }
+
+.b-win { width: 682px; }
+.b-stage { display: grid; grid-template-columns: 540px 1fr; border-block: 1px solid var(--rule); }
+.b-stage canvas { width: 540px; height: 270px; border-right: 1px solid var(--rule); }
+.b-levels { position: relative; }
+.b-levels li { position: absolute; left: 0; right: 0; transform: translateY(50%); padding-left: 26px; font: 400 15px/20px var(--serif); color: var(--muted); white-space: nowrap; }
+.b-levels li::before { content: ""; position: absolute; left: 0; top: 10px; width: 14px; height: 1px; background: var(--rule); }
+.b-levels li.done { color: var(--ink); }
+.b-levels li.now { color: var(--strong); font-weight: 600; }
+.b-levels li[data-tone]::before { left: -8px; top: 3px; width: 15px; height: 15px; background: var(--cut); border: 1px solid var(--strong); }
+.b-levels li[data-tone="act"] { --cut: var(--act); } .b-levels li[data-tone="fail"] { --cut: var(--fail); }
+.b-levels .head { position: absolute; left: -7px; width: 13px; height: 13px; background: var(--strong); transform: translateY(50%); outline: 2px solid var(--paper); }
+.b-win .cap { justify-content: space-between; align-items: center; padding-left: 24px; }
+.b-cols { display: grid; grid-template-columns: 1.25fr 1fr; gap: 36px; padding: 20px 24px 24px; }
+.b-pct { font: 64px/60px var(--mono); letter-spacing: -.08em; color: var(--strong); margin: 0 0 8px -4px; }
+.b-pct small { font-size: 1em; }
+.b-cols h3 { font: 600 22px/30px var(--serif); color: var(--strong); margin-bottom: 4px; }
+.b-act { display: grid; grid-template-columns: 1fr auto; gap: 36px; padding: 22px 24px 24px; align-items: start; border-top: 0; }
+.b-act h3 { font: 600 30px/40px var(--serif); color: var(--strong); margin-bottom: 6px; }
+.b-act p { font-size: 15px; line-height: 23px; text-wrap: pretty; }
+.b-plugs { display: flex; gap: 24px; }
+.b-plugs figure { margin: 0; }
+.b-plugs canvas { width: 111px; height: 54px; }
+.b-plugs figcaption { margin-top: 10px; font: 600 14px/20px var(--serif); }
+.b-win footer { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px 16px; border-top: 1px solid var(--rule); min-height: 64px; }
+</style>
+<style>
+/* 方向 C 悬线 */
+.c { width: 372px; display: grid; grid-template-columns: 88px 1fr; }
+.c-ban { background: var(--strong); color: var(--inv); border-right: 1px solid var(--rule); display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 22px 0 20px; min-height: 404px; }
+.c-ban[data-tone="act"] { background: var(--act); color: var(--on); }
+.c-ban[data-tone="fail"] { background: var(--fail); color: var(--on); }
+.c-ban[data-tone="done"] { background: var(--done); color: var(--on); }
+.c-ban[data-tone="calm"] { background: var(--soft); color: var(--strong); }
+.c-ban[data-tone="off"] { background: var(--paper); color: var(--muted); }
+.t-dark .c-ban[data-tone="none"], .t-dark .c-ban[data-tone="run"] { background: #000; color: #f8f7f5; }
+.c-four { writing-mode: vertical-rl; font: 600 46px/52px "Noto Serif SC", "Source Han Serif SC", "SimSun", serif; letter-spacing: 4px; }
+.c-name { writing-mode: vertical-rl; font: 400 15px/18px var(--serif); white-space: nowrap; }
+.c-ban .p { font: italic 400 40px/40px var(--display); letter-spacing: -.04em; }
+.c-ban .p small { font-size: .5em; }
+.c-side { display: flex; flex-direction: column; --lx: 24px; }
+.c-line { padding-top: 14px; }
+
+/* 每一行自带一段竖线，断开时这一行的线自己断 */
+.c-node { position: relative; padding: 0 22px 0 52px; }
+.c-node::before { content: ""; position: absolute; left: var(--lx); top: 0; bottom: 0; width: 3px; background: var(--strong); }
+.c-node > button::before { content: ""; position: absolute; left: var(--lx); top: 18px; width: 20px; height: 3px; background: var(--strong); }
+.c-node > button { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; padding: 8px 0; }
+.c-node .l { font: 400 17px/24px var(--display); color: var(--strong); white-space: nowrap; }
+.c-node .v { color: var(--muted); text-align: right; }
+.c-node > button:hover .l { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.c-node:first-child::before { top: 18px; }
+.c-node[data-st="todo"]::before { width: 1px; left: calc(var(--lx) + 1px); background: repeating-linear-gradient(var(--muted) 0 3px, transparent 3px 7px); }
+.c-node[data-st="todo"] > button::before { height: 1px; top: 19px; background: var(--muted); }
+.c-node[data-st="todo"] .l { color: var(--muted); }
+.c-node[data-st="now"]::before { background: linear-gradient(var(--strong) 0 20px, transparent 20px), repeating-linear-gradient(var(--muted) 0 3px, transparent 3px 7px) 1px 0 / 1px 100% no-repeat; }
+.c-node[data-st="end"]::before { bottom: auto; height: 34px; }
+.c-node[data-st="cut"]::before { background: linear-gradient(var(--strong) 0 6px, transparent 6px calc(100% - 8px), var(--strong) calc(100% - 8px)); }
+.c-win .c-node[data-st="cut"]::before { bottom: auto; height: 6px; background: var(--strong); }
+.c-node[data-st="cut"] > button::before { left: calc(var(--lx) - 6px); top: 12px; width: 15px; height: 15px; background: var(--cut, transparent); outline: 1px solid var(--strong); outline-offset: -1px; }
+.c-node[data-st="now"] > button::before { left: calc(var(--lx) - 6px); top: 12px; width: 15px; height: 15px; }
+.c-node[data-st="end"] > button::after { content: ""; position: absolute; left: calc(var(--lx) - 5px); top: 34px; width: 13px; height: 13px; border: 3px solid var(--strong); }
+.c-more { padding: 0 0 14px; }
+.c-more h3 { font: 600 18px/26px var(--serif); color: var(--strong); margin-bottom: 4px; }
+.c-note { text-wrap: pretty; }
+.c-more p { font-size: 13.5px; line-height: 21px; text-wrap: pretty; }
+.c-more .acts { margin-top: 12px; }
+.c-more .row { display: flex; justify-content: space-between; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--faint); }
+
+/* 线走到底，拐弯变成滑轨，线头就是现在的亮度 */
+.c-bright { position: relative; padding: 10px 22px 0 52px; height: 94px; }
+.c-bright::before { content: ""; position: absolute; left: var(--lx); top: 0; height: 72px; width: 3px; background: var(--strong); }
+.c-bright .cap2 { display: flex; justify-content: space-between; align-items: baseline; }
+.c-bright .nm, .c-lap .nm { font: 400 17px/24px var(--display); color: var(--strong); } .c-bright .nm { display: block; } .c-bright .kd { display: block; font-size: 13px; line-height: 18px; color: var(--muted); } .c-bright .cap2 { align-items: center; }
+.c-bright.dead::before { width: 1px; left: calc(var(--lx) + 1px); background: repeating-linear-gradient(var(--muted) 0 3px, transparent 3px 7px); } .c-bright.dead .c-track { pointer-events: none; } .c-bright.dead .c-track::before { background: repeating-linear-gradient(90deg, var(--muted) 0 3px, transparent 3px 7px); } .c-bright.dead .c-track::after, .c-bright.dead .c-track i { display: none; } .c-bright.dead .num { color: var(--muted); }
+.c-lap { position: relative; margin: 0 22px 0 52px; padding: 8px 0 0; height: 62px; border-top: 1px solid var(--faint); } .c-lap .cap2 { display: grid; grid-template-columns: auto 1fr auto; column-gap: 10px; align-items: baseline; } .c-lap .kd { font-size: 13px; color: var(--muted); } .c-lap .num { font: 400 20px/24px var(--display); color: var(--strong); } .c-lap .num small { font-size: .6em; margin-left: 1px; }
+.c-track.s { left: 0; right: 0; top: 30px; height: 30px; } .c-track.s::before { top: 14px; } .c-track.s::after { top: 13px; height: 3px; width: calc(var(--v) * (100% - 12px) + 3px); } .c-track.s i { top: 9px; width: 12px; height: 12px; left: calc(var(--v) * (100% - 12px)); }
+.c-lap:not(.lit) .num { color: var(--muted); } .c-lap:not(.lit) .c-track { cursor: default; } .c-lap:not(.lit) .c-track::before { background: repeating-linear-gradient(90deg, var(--muted) 0 3px, transparent 3px 7px); } .c-lap:not(.lit) .c-track::after, .c-lap:not(.lit) .c-track i { display: none; }
+.c-bright .num { font: 400 36px/40px var(--display); color: var(--strong); letter-spacing: -.02em; }
+.c-bright .num small { font-size: .5em; margin-left: 1px; }
+.c-track { position: absolute; left: var(--lx); right: 22px; top: 53px; height: 36px; cursor: ew-resize; touch-action: none; }
+.c-track::before { content: ""; position: absolute; left: 0; right: 0; top: 18px; height: 1px; background: var(--rule); }
+.c-track::after { content: ""; position: absolute; left: 0; top: 16px; height: 4px; width: calc(var(--v) * (100% - 16px) + 4px); background: var(--strong); }
+.c-track i { position: absolute; z-index: 1; left: calc(var(--v) * (100% - 16px)); top: 10px; width: 16px; height: 16px; background: var(--strong); outline: 3px solid var(--paper); }
+.c-track:focus-visible { outline: none; }
+.c-track:focus-visible i { box-shadow: 0 0 0 5px var(--strong); }
+.c-track:hover i { background: var(--ink); }
+.c-note { padding: 0 22px 10px 52px; color: var(--muted); font-size: 13px; line-height: 20px; }
+.c-foot { margin-top: auto; border-top: 1px solid var(--rule); display: flex; justify-content: space-between; padding: 12px 22px 14px; }
+
+.c-win { width: 680px; display: grid; grid-template-columns: 152px 1fr; }
+.c-win .c-ban { padding: 34px 0 28px; }
+.c-win .c-four { font-size: 76px; line-height: 84px; letter-spacing: 8px; }
+.c-win .c-name { font-size: 19px; line-height: 22px; }
+.c-win .c-ban .p { font-size: 60px; line-height: 56px; }
+.c-win .c-side { --lx: 36px; }
+.c-win .c-line { padding: 4px 0 16px; }
+.c-win .c-node { padding: 0 40px 0 76px; }
+.c-win .c-node > button { padding: 10px 0; cursor: default; }
+.c-win .c-node > button:hover .l { text-decoration: none; }
+.c-win .c-node .l { font-size: 20px; line-height: 28px; }
+.c-win .c-node > button::before { top: 23px; width: 28px; }
+.c-win .c-node:first-child::before { top: 23px; }
+.c-win .c-node[data-st="todo"] > button::before { top: 24px; }
+.c-win .c-node[data-st="now"] > button::before, .c-win .c-node[data-st="cut"] > button::before { top: 15px; left: calc(var(--lx) - 8px); width: 19px; height: 19px; }
+.c-win .c-more { padding: 0 0 18px; }
+.c-win .c-more h3 { font-size: 26px; line-height: 36px; margin-bottom: 6px; }
+.c-win .c-more p { font-size: 14.5px; line-height: 23px; }
+.c-sub { margin-top: 2px; }
+.c-sub li { display: grid; grid-template-columns: 74px 1fr; font-size: 13.5px; line-height: 22px; }
+.c-win footer { margin-top: auto; border-top: 1px solid var(--rule); display: flex; justify-content: space-between; align-items: center; padding: 14px 40px 16px 36px; min-height: 64px; }
+</style>
+<style>
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/25px var(--serif); font-variant-numeric: lining-nums; }
+.pg { max-width: 1440px; margin: 0 auto; padding: 0 40px; }
+.pg-mast { display: flex; justify-content: space-between; align-items: flex-start; padding: 32px 40px 28px; border-bottom: 1px solid var(--rule); }
+.pg-mast .a-four { font-size: 74px; line-height: 78px; margin: -8px 0 0 -3px; }
+.pg-mast .a-name { font-size: 17.500px; line-height: 22px; }
+.pg-mast nav { text-align: right; }
+.pg-mast nav a { display: block; font: 400 25px/34px var(--display); color: var(--ink); text-decoration: none; transition: color .26s; }
+.pg-mast nav:hover a { color: var(--muted); }
+.pg-mast nav a:hover { color: var(--strong); }
+.ctl { position: sticky; top: 0; z-index: 9; background: var(--paper); border-bottom: 1px solid var(--rule); }
+.ctl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 32px; padding: 0 40px; max-width: 1440px; margin: 0 auto; }
+.seg { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.seg button { padding: 13px 0 12px; border-bottom: 3px solid transparent; color: var(--muted); }
+.seg button:hover { color: var(--strong); }
+.seg button[aria-pressed="true"] { color: var(--strong); border-bottom-color: currentColor; }
+.seg button:focus-visible, .pg a:focus-visible, summary:focus-visible { outline: 2px solid var(--strong); outline-offset: 2px; }
+section.s { padding: 44px 0 56px; }
+section.s + section.s { border-top: 1px solid var(--rule); }
+section.s > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 40px; margin-bottom: 28px; }
+section.s > header h2 { font: 400 34px/44px var(--serif); color: var(--strong); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 402px), 1fr)); gap: 40px 32px; align-items: start; }
+.dirhead { position: relative; padding-top: 122px; margin-bottom: 20px; }
+.dirhead::before { content: ""; position: absolute; inset: 78px 0 auto 0; height: 1px; background: var(--rule); }
+.dirhead b { position: absolute; left: -4px; top: 0; font: italic 400 128px/1 var(--display); color: var(--ink); -webkit-text-stroke: 12px var(--paper); paint-order: stroke fill; background: linear-gradient(var(--paper), var(--paper)) 0 60%/86% 30% no-repeat; padding-right: 8px; }
+.dirhead h3 { font: 600 24px/32px var(--serif); color: var(--strong); display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.dirhead h3 span { font-weight: 400; }
+.dirhead p { margin-top: 6px; min-height: 75px; text-wrap: pretty; }
+.wins { display: grid; gap: 48px; }
+.win { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 300px); gap: 24px 48px; align-items: start; }
+.win .stage { background: var(--desk); padding: 32px; display: flex; justify-content: center; overflow-x: auto; }
+.win aside h3 { font: 600 22px/30px var(--serif); color: var(--strong); border-top: 1px solid var(--rule); padding-top: 14px; }
+.win aside li { padding: 10px 0; border-bottom: 1px solid var(--faint); text-wrap: pretty; }
+.ex { background: var(--desk); padding: 28px 20px; display: flex; justify-content: center; }
+.cmp { display: grid; grid-template-columns: 108px repeat(3, 1fr); border-top: 1px solid var(--rule); }
+.cmp > * { padding: 12px 24px 14px 0; border-bottom: 1px solid var(--faint); text-wrap: pretty; }
+.cmp .h { font: 600 20px/28px var(--serif); color: var(--strong); }
+.cmp .k { color: var(--muted); }
+.mix { display: flex; flex-wrap: wrap; gap: 28px; background: var(--desk); padding: 32px; margin-top: 28px; align-items: flex-end; justify-content: center; }
+.mix .b-pct { font: italic 400 84px/66px var(--display); letter-spacing: -.05em; color: var(--ink); margin: 2px 0 10px -3px; }
+.mix .b-pct small { font-size: .36em; letter-spacing: 0; margin-left: .1em; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 40px; align-items: start; }
+.two h3 { font: 600 20px/28px var(--serif); color: var(--strong); margin-bottom: 14px; }
+.menus { display: flex; flex-wrap: wrap; gap: 0; }
+.menus > div { padding: 24px 20px; background: var(--desk); display: flex; align-items: flex-end; flex: 1 1 340px; justify-content: center; }
+.mn { width: 232px; padding: 7px 0; font-size: 14.500px; }
+.mn + .mn { width: 184px; margin-left: -1px; margin-bottom: 38px; }
+.mn > * { display: flex; justify-content: space-between; padding: 6px 18px 7px; color: var(--strong); }
+.mn > *:hover, .mn > .on { background: var(--strong); color: var(--inv); }
+.mn > hr { border: 0; border-top: 1px solid var(--faint); margin: 6px 18px; padding: 0; height: 0; background: none; }
+.icons { display: grid; grid-template-columns: 64px repeat(5, 1fr); align-items: center; border-top: 1px solid var(--rule); font-size: 13.500px; line-height: 19px; }
+.icons > * { border-bottom: 1px solid var(--faint); min-height: 56px; display: flex; align-items: center; gap: 14px; }
+.icons .hd { min-height: 40px; color: var(--muted); }
+.icons svg { color: var(--strong); --bar: var(--paper); }
+.icons svg.x { width: 32px; height: 32px; }
+details { border-top: 1px solid var(--rule); }
+details:last-of-type { border-bottom: 1px solid var(--rule); }
+summary { cursor: pointer; padding: 14px 0 15px; font: 600 20px/28px var(--serif); color: var(--strong); }
+.sheet { display: flex; flex-wrap: wrap; gap: 20px; padding: 24px; align-items: flex-end; }
+.sheet.t-light { background: var(--desk); } .sheet.t-dark { background: var(--desk); }
+.sheet figure { margin: 0; } .sheet figcaption { font-size: 14px; color: var(--ink); margin-top: 10px; }
+.foot { border-top: 1px solid var(--rule); padding: 20px 0 48px; color: var(--muted); font-size: 14.500px; }
+@media (max-width: 1060px) { .win { grid-template-columns: 1fr; } .pg, .pg-mast, .ctl > div { padding-inline: 24px; } .cmp { grid-template-columns: 1fr; } .cmp .k { padding-bottom: 0; border-bottom: 0; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body class="t-light">
+<header class="pg-mast">
+  <div><div class="a-four"><span>三个</span><span>方向</span></div><div class="a-name">Studio Display XDR</div></div>
+  <nav aria-label="页内目录"><a href="#panels">面板</a><a href="#repair">修复窗口</a><a href="#explain">说明</a><a href="#choose">怎么选</a><a href="#all">全部状态</a></nav>
+</header>
+<div class="ctl"><div><div class="seg" id="ctl-state" role="group" aria-label="状态"></div><div class="seg" id="ctl-theme" role="group" aria-label="主题"><button data-v="light">浅色</button><button data-v="dark">深色</button></div></div></div>
+<main class="pg">
+  <section class="s" id="panels"><header><h2>左键点托盘图标，弹出面板</h2><p class="mut">可以拖滑块、滚滚轮、按方向键，三个面板会一起变。</p></header><p style="max-width:48em;margin:-12px 0 28px">选定的是 C 悬线，后面的细稿在 prototype\index.html，按亮度键时外屏上弹出的小提示也在那里。这一页后来只改了亮度：外屏和内屏各有名字、数值和滑块，外屏写明调的是 SDR 内容亮度还是背光亮度。想看内屏能调的样子，切到“显示器未连接”。</p><div class="cols" id="out-panels"></div></section>
+  <section class="s" id="repair"><header><h2>修复窗口</h2><div class="seg" id="ctl-kind" role="group" aria-label="修复窗口的状态"></div></header><div class="wins" id="out-repair"></div></section>
+  <section class="s" id="explain"><header><h2>HDR 和连接说明</h2><div class="seg" id="ctl-exp" role="group" aria-label="说明"></div></header><div class="cols" id="out-explain"></div></section>
+  <section class="s" id="choose"><header><h2>怎么选</h2></header>
+    <div class="cmp">
+      <span class="k"></span><span class="h">A 刊头</span><span class="h">B 显影</span><span class="h">C 悬线</span>
+      <span class="k">一眼看到</span><span>四个字的状态和当前亮度</span><span>图的疏密、颜色和完整度</span><span>断在哪一环</span>
+      <span class="k">最强的时候</span><span>每天调亮度。功能都在一层，不用找</span><span>修复要等几分钟，有画面可看</span><span>出问题时。说明就在断的地方展开</span>
+      <span class="k">代价</span><span>哪一环断了，要读字才知道</span><span>第一次要学怎么看图；图要占三分之一以上的高度</span><span>没出问题时五行都没什么可看；滑块在最下面</span>
+      <span class="k">实现</span><span>最省。只有文字和横线</span><span>多一小段画抖点的代码，每张图约 0.1 毫秒</span><span>中等。每行自己画一段线</span>
+    </div>
+    <h3 style="font:600 22px/30px var(--serif);color:var(--strong);margin:36px 0 4px">最初的建议：A 做面板，B 做修复窗口。最后选了 C</h3>
+    <p style="max-width:44em">面板每天开，要快、要安静，A 最合适。修复可能要等几分钟，中间屏幕还会黑，这时候 B 的画面最有用：不用读字，远远看一眼就知道修到哪了。两边共用一套字体、颜色和线条，合在一起时，百分比也统一成 A 的斜体数字。</p>
+    <div class="mix" id="out-mix"></div>
+  </section>
+  <section class="s" id="common"><header><h2>三个方向共用</h2></header>
+    <div class="two"><div><h3>右键菜单</h3><div class="menus" id="out-menu"></div></div><div><h3>托盘图标</h3><div class="icons" id="out-icons"></div><p class="mut" style="margin-top:14px;font-size:14.500px">左边是 100% 缩放的原大小，右边放大一倍。只有需要你动手时才带颜色。</p></div></div>
+  </section>
+  <section class="s" id="all"><header><h2>全部状态</h2><p class="mut">每个方向的五种面板状态和四种修复窗口，浅色、深色各一套。</p></header><div id="out-all"></div></section>
+  <p class="foot">稿子里的文案按现有脚本的真实状态改写，时间和百分比是示例。西文显示的是电脑上已装的 Garamond，正式版随程序带 EB Garamond。</p>
+</main>
+<script>
+// 三个方向共用的文案、状态、滑块和抖点。没有外部依赖，双击 HTML 就能打开。
+(() => {
+  const S = (window.SDM = { brightness: 62, laptop: 70, views: new Set(), dir: {} });
+
+  S.html = (s) => { const t = document.createElement('template'); t.innerHTML = s.trim(); return t.content.firstElementChild; };
+  S.nits = (v) => 80 + 4 * v; // 与 StudioDisplayHid.ps1 的换算一致：0% = 80 尼特，每 1% = 4 尼特
+
+  /* ---------- 面板的五种状态 ---------- */
+  S.states = {
+    ok: {
+      name: '一切正常', four: '一切正常', tone: 'none',
+      line: '5K60，HDR 已开启，亮度键正常。', lap: 'dark',
+      bright: { on: true, label: 'SDR 内容亮度', sdr: true, note: 'HDR 开着，只管普通窗口。' },
+      cable: '已连接', picture: '5120 × 2880', hz: '60 Hz', hdr: 'on', keys: true, guard: true
+    },
+    repairing: {
+      name: '正在修复', four: '正在修复', tone: 'run',
+      line: '正在等 Windows 认出 HDR。', lap: '', pct: 41, stage: '等 Windows 认出 HDR', meta: '第 1 轮 · 45 / 90 秒',
+      desc: '屏幕可能会黑几秒，这是正常的。不用操作，也先别拔线。',
+      bright: { on: false, label: '亮度', note: '修好后恢复调节。' },
+      cable: '已连接', picture: '5120 × 2880', hz: '60 Hz', hdr: 'wait', keys: null, guard: true
+    },
+    replug: {
+      name: '需要重新插拔', four: '拔线重插', tone: 'act',
+      line: '5K60 正常，HDR 暂时开不了。', lap: 'dark',
+      title: '拔下雷雳线，再插回去', desc: '5K60 还能正常用，只是 HDR 暂时开不了。插好后会自动再查一次；还不行，就重启 Windows。',
+      primary: '再查一次', secondary: '为什么要重插',
+      bright: { on: true, label: '背光亮度', sdr: false, note: 'HDR 没开，直接调背光。' },
+      cable: '已连接', picture: '5120 × 2880', hz: '60 Hz', hdr: 'off', keys: true, guard: true
+    },
+    nodisplay: {
+      name: '显示器未连接', four: '尚未连接', tone: 'none',
+      line: '没有检测到 Studio Display XDR。', lap: 'lit',
+      title: '没有检测到显示器', desc: '接上雷雳线后会自动识别，不用重开这个程序。',
+      secondary: '打开显示设置',
+      bright: { on: false, label: '亮度', note: '接上外屏后可以调节。' },
+      cable: '未连接', picture: '—', hz: '', hdr: 'none', keys: null, guard: true
+    },
+    stopped: {
+      name: '亮度服务已停止', four: '服务已停', tone: 'calm',
+      line: '亮度键暂时不起作用。', lap: 'dark',
+      title: '亮度键暂时不起作用', desc: '只亮外屏时，按亮度键没有反应。下面的滑块照常能用。',
+      primary: '启动亮度服务',
+      bright: { on: true, label: 'SDR 内容亮度', sdr: true, note: 'HDR 开着，只管普通窗口。' },
+      cable: '已连接', picture: '5120 × 2880', hz: '60 Hz', hdr: 'on', keys: false, guard: true
+    }
+  };
+  S.hdrText = { on: '已开启', off: '暂时不可用', wait: '等待中', none: '—' };
+
+  /* ---------- 修复窗口的四种状态 ---------- */
+  S.steps = ['检查', '重新接通', '等待 HDR', '恢复设置', '最后核对'];
+  const log = [
+    ['14:02:11', '检查显示器和驱动'],
+    ['14:02:24', '重新接通画面，第 1 轮'],
+    ['14:02:41', '等 Windows 认出 HDR']
+  ];
+  S.repairs = {
+    running: {
+      name: '进行中', four: '正在修复', tone: 'run', pct: 41, step: 2, title: '等 Windows 认出 HDR', meta: '第 1 轮 · 45 / 90 秒',
+      desc: '屏幕可能会黑几秒，这是正常的。不用操作，也先别拔线。', log, links: ['修复日志'], escape: '先用兼容画面', hint: '按住空格 2 秒'
+    },
+    waiting: {
+      name: '等你动手', four: '拔线重插', tone: 'act', pct: 78, step: 2, title: '拔下雷雳线，再插回去', meta: '共 2 轮',
+      desc: '5K60 已经可以正常用，只剩 HDR。插好后会自动再查一次；还不行，就重启 Windows。',
+      log: [...log, ['14:04:20', '重新接通画面，第 2 轮'], ['14:06:02', '5K60 正常，HDR 要重插']], links: ['修复日志', '显示设置'], primary: '再查一次'
+    },
+    failed: {
+      name: '没修好', four: '没有修好', tone: 'fail', pct: 78, step: 2, title: 'HDR 没有恢复', meta: '共 2 轮',
+      desc: '试过的改动已经撤回，5K60 照常能用。轮到你：再修一次。一直不行，原因在修复日志里。',
+      log: [...log, ['14:04:20', '重新接通画面，第 2 轮'], ['14:06:02', 'HDR 未通过验证']], links: ['修复日志', '显示设置'], primary: '再修一次'
+    },
+    done: {
+      name: '修好了', four: '修复完成', tone: 'done', pct: 100, step: 5, title: '5K60、HDR 和亮度都好了', meta: '用时 1 分 38 秒',
+      desc: '已经逐项核对过，可以关掉这个窗口。',
+      log: [...log, ['14:03:20', '恢复亮度服务'], ['14:03:49', '最后核对通过']], links: ['修复日志', '显示设置'], primary: '关闭'
+    }
+  };
+
+  /* ---------- 说明 ---------- */
+  S.explain = {
+    on: {
+      name: 'HDR 已开启', state: 'ok', title: '外屏滑块调的是普通窗口有多亮。',
+      body: '这是 Windows 的“SDR 内容亮度”。它不改变外屏的背光，也不影响 HDR 视频。内屏有自己的滑块。',
+      facts: () => [['现在', S.nits(S.brightness) + ' 尼特'], ['截图时', '降到 240 尼特'], ['画面', '5120 × 2880'], ['刷新率', '60 Hz']]
+    },
+    off: {
+      name: 'HDR 不可用', state: 'replug', title: 'Windows 没有从这次连接里认出 HDR。',
+      body: '重新插拔雷雳线，会让 Windows 重新识别显示器。在那之前，5K60 和亮度都正常，外屏滑块调的是背光。',
+      facts: () => [['HDR', '暂时不可用'], ['外屏亮度', '背光'], ['画面', '5120 × 2880'], ['刷新率', '60 Hz']]
+    }
+  };
+
+  /* ---------- 亮度滑块：三个方向共用一套行为 ---------- */
+  const level = (v) => Math.max(0, Math.min(100, Math.round(v)));
+  S.setBrightness = (v) => { S.brightness = level(v); S.views.forEach((f) => f()); };
+  S.setLaptop = (v) => { S.laptop = level(v); S.views.forEach((f) => f()); }; // 外屏和内屏的亮度各记各的，从不互相抄
+  S.watch = (el, f) => { let seen = false; const g = () => { if (el.isConnected) seen = true; else if (seen) { S.views.delete(g); return; } f(); }; S.views.add(g); f(); };
+  // handle：按住它起拖时不跳；点轨道别处，才移到指针的位置。lap：调的是内屏，不写就是外屏
+  S.slider = (el, { handle, lap = false }) => {
+    const get = () => (lap ? S.laptop : S.brightness), set = lap ? S.setLaptop : S.setBrightness;
+    let off = 0, pad = 8;
+    const val = (e) => { const r = el.getBoundingClientRect(), k = r.width / el.offsetWidth; return ((e.clientX - r.left) / k - pad) / (el.offsetWidth - pad * 2) * 100; };
+    el.addEventListener('pointerdown', (e) => {
+      const h = el.querySelector(handle), r = h.getBoundingClientRect();
+      pad = h.offsetWidth / 2; off = e.clientX >= r.left && e.clientX <= r.right ? get() - val(e) : 0;
+      el.setPointerCapture(e.pointerId); el.classList.add('drag'); set(val(e) + off);
+    });
+    el.addEventListener('pointermove', (e) => { if (el.hasPointerCapture(e.pointerId)) set(val(e) + off); });
+    el.addEventListener('pointerup', () => el.classList.remove('drag'));
+    el.addEventListener('wheel', (e) => { e.preventDefault(); set(get() + (e.deltaY < 0 ? 5 : -5)); }, { passive: false });
+    el.addEventListener('keydown', (e) => {
+      const d = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5, PageUp: 10, PageDown: -10 }[e.key];
+      if (d) set(get() + (e.shiftKey ? Math.sign(d) : d));
+      else if (e.key === 'Home') set(0); else if (e.key === 'End') set(100); else return;
+      e.preventDefault();
+    });
+    S.watch(el, () => { const v = get(); el.setAttribute('aria-valuenow', v); el.setAttribute('aria-valuetext', v + '%'); el.style.setProperty('--v', v / 100); });
+  };
+  // 内屏：亮着能调；没亮着只显示它自己的数，不能调；读不到就是一条短线
+  S.lapText = { lit: '亮着，亮度键调它', dark: '没亮着，亮度不变', '': '' };
+  S.sliderAttrs = (label) => `role="slider" tabindex="0" aria-label="${label}" aria-valuemin="0" aria-valuemax="100"`;
+
+  /* ---------- 抖点：8×8 有序抖动，一次画完，不留动画 ---------- */
+  const B = [0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,14,46,6,38,60,28,52,20,62,30,54,22,3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21];
+  const bayer = (x, y) => (B[(y & 7) * 8 + (x & 7)] + 0.5) / 64;
+  const hash = (x, y) => { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
+  const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const INK = { light: rgb('#1d2b38'), dark: rgb('#001122') }, PAPER = { light: rgb('#f8f7f5'), dark: rgb('#dcdad5') };
+  const SUN = [rgb('#f4df3b'), rgb('#f4a000'), rgb('#ff514d')];
+
+  // 一幅图：落日和水面。点的疏密是亮度，颜色是 HDR，显影到哪里是修复进度。
+  S.paint = (cv, { b = 0.62, hdr = false, reveal = 1, blank = false, dark = false, frame = false }) => {
+    const c = cv.width, r = cv.height, g = cv.getContext('2d'), im = g.createImageData(c, r), t = dark ? 'dark' : 'light';
+    const hz = Math.round(r * 0.68), sx = c / 2, sy = r * 0.47, R = r * 0.25, gain = 0.2 + 1.3 * b;
+    for (let y = 0; y < r; y++) for (let x = 0; x < c; x++) {
+      const i = (y * c + x) * 4, d = Math.hypot(x + 0.5 - sx, y + 0.5 - sy), th = bayer(x, y);
+      let col = null;
+      if (blank) {
+        const near = Math.pow(y / r, 7) * 0.32; // 没有信号：只剩底部几粒散点
+        if (hash(x, y) < near) col = dark ? PAPER.dark : INK.light;
+      } else {
+        const front = 1 - y / r, shown = reveal >= 1 || front < reveal - 0.1 || hash(x, y) < (reveal + 0.1 - front) / 0.2;
+        if (shown) {
+          let L, sun = -1;
+          if (y < hz) {
+            L = 0.1 + 0.34 * Math.pow(y / hz, 1.8) + 0.6 * Math.exp(-(d * d) / (2 * (R * 1.5) ** 2));
+            if (d < R) { L = 1.1; sun = (d / R) * 1.5 + (y - sy) / (R * 3); }
+            else if (d < R * 1.9 && hdr) sun = 1.4 + (d - R) / (R * 0.9);
+          } else {
+            const k = (y - hz) / (r - hz), w = R * (0.5 + 1.25 * k), wave = Math.sin(y * 2.4 + Math.sin(x * 0.3 + y) * 1.2) * 0.5 + 0.5;
+            const m = Math.exp(-((x - sx) ** 2) / (2 * w * w));
+            L = 0.24 - 0.12 * k + m * (0.12 + 0.8 * wave);
+            if (hdr && m > 0.3 && wave > 0.52) sun = 1.1 + (1 - m) * 1.6;
+          }
+          const lit = L * gain > th;
+          col = lit ? (dark ? PAPER.dark : null) : dark ? null : INK.light;
+          if (hdr && sun >= 0) {
+            const lvl = Math.min(2, Math.max(0, Math.floor(sun + th)));
+            const inside = y < hz && d < R;
+            if (inside || (lit && sun + th * 0.9 < 2.75)) col = SUN[lvl];
+          }
+        }
+      }
+      if (frame && (y === 0 || y === r - 1 || x === 0 || x === c - 1) && (x + y) % 4 < 2) col = dark ? PAPER.dark : INK.light;
+      if (col) { im.data[i] = col[0]; im.data[i + 1] = col[1]; im.data[i + 2] = col[2]; im.data[i + 3] = 255; }
+    }
+    g.putImageData(im, 0, 0);
+  };
+
+  // 从密到疏的滑轨
+  S.paintRamp = (cv, dark, dim) => {
+    const c = cv.width, r = cv.height, g = cv.getContext('2d'), im = g.createImageData(c, r), ink = dark ? PAPER.dark : INK.light;
+    for (let y = 0; y < r; y++) for (let x = 0; x < c; x++) {
+      const v = 0.04 + 0.92 * (x / (c - 1)), on = dark ? v > bayer(x, y) : v < bayer(x, y);
+      if (on) { const i = (y * c + x) * 4; im.data[i] = ink[0]; im.data[i + 1] = ink[1]; im.data[i + 2] = ink[2]; im.data[i + 3] = dim ? 90 : 255; }
+    }
+    g.putImageData(im, 0, 0);
+  };
+
+  // 像素小图：插头和接口。gap = 拔开的格数
+  S.paintPlug = (cv, gap) => {
+    const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = '#001122';
+    const box = (x, y, w, h) => g.fillRect(x, y, w, h), hole = (x, y, w, h) => g.clearRect(x, y, w, h);
+    box(cv.width - 9, 0, 9, 18); hole(cv.width - 9, 6, 5, 6);            // 接口
+    const px = cv.width - 9 - gap;                                        // 插头前端
+    box(px - 4 + (gap ? 0 : 4), 7, 5, 4); box(px - 13, 4, 10, 10); hole(px - 11, 7, 1, 4); hole(px - 9, 7, 1, 4); box(0, 8, px - 13, 2);
+  };
+
+  /* ---------- 展示用的任务栏 ---------- */
+  S.desk = (panel, icon, theme) => {
+    const d = S.html(`<div class="desk t-${theme}"></div>`);
+    d.append(panel, S.html(`<div class="bar"><span class="ti ph"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M4 10l4-4 4 4"/></svg></span><span class="ti me" title="Studio Display XDR">${icon}</span><span class="ti ph"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M2 6.5c3.5-3 8.500-3 12 0M4.500 9c2-1.700 5-1.700 7 0"/><circle cx="8" cy="11.500" r=".8" fill="currentColor"/></svg></span><span class="ti ph"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M2.500 6.500v3h2l3 2.500V4l-3 2.500zM10.500 6c1 1 1 3 0 4"/></svg></span><span class="ck">14:02<br>2026/12/30</span></div>`));
+    return d;
+  };
+  S.foot = (r) => r.primary ? `<button class="btn">${r.primary}</button>` : `<div class="acts" style="gap:10px"><span class="mono mut">${r.hint}</span><button class="lnk">${r.escape}</button></div>`;
+  S.isDark = (el) => !!el.closest('.t-dark');
+})();
+</script>
+<script>
+// 方向 A 刊头
+(() => {
+  const S = window.SDM, H = S.html;
+  const press = (n, unit = '%') => `<span class="n">${n}${unit ? `<small>${unit}</small>` : ''}</span>`;
+  const place = (el, v) => { const n = el.querySelector('.n'); if (!n) return; const w = n.offsetWidth, x = v * Math.max(0, el.offsetWidth - w); n.style.transform = `translateX(${x}px)`; el.style.setProperty('--x', (v > 0 ? x + w * 0.4 : 0) + 'px'); el.style.setProperty('--r', x + w + 'px'); };
+  // 内屏：小一号的数字，也压在自己的线上。没亮着就是虚线和灰字，不能调
+  const lap = (s) => `<div class="a-line a-foot"><span><span class="str">内屏</span> <span class="mut kd">${S.lapText[s.lap]}</span></span></div><div class="a-press s ${s.lap === 'lit' ? '' : 'rest'}" data-lap ${s.lap === 'lit' ? S.sliderAttrs('内屏亮度') : ''}>${s.lap ? press(S.laptop) : ''}</div>`;
+  const facts = (list) => `<dl class="a-facts">${list.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
+  const sw = (label, on) => `<button class="sw" role="switch" aria-label="${label}" aria-checked="${on}"><i>开</i><i>关</i></button>`;
+  const close = `<div class="cap"><button aria-label="关闭"><svg viewBox="0 0 10 10" stroke="currentColor" fill="none"><path d="M0 0l10 10M10 0L0 10"/></svg></button></div>`;
+
+  const tabs = {
+    亮度: (s) => s.bright.on
+      ? `<div class="a-line"><span><span class="str">外屏</span> <span class="mut kd">${s.bright.label}</span></span><span class="mono" data-nits></span></div>
+         <div class="a-press" data-ext ${S.sliderAttrs('外屏，' + s.bright.label)}>${press(S.brightness)}</div>
+         <p class="a-note">${s.bright.note}</p>${lap(s)}
+         ${s.keys === false ? '' : `<div class="a-line a-foot"><span>用亮度键调外屏</span>${sw('用亮度键调外屏', true)}</div>`}`
+      : `<div class="a-line"><span class="str">外屏</span></div><div class="a-press dead" style="height:64px;--y:40px"></div><p class="a-note">${s.bright.note}</p>${lap(s)}`,
+    画面: (s) => s.title && s.cable === '未连接'
+      ? `<h3>${s.title}</h3><p>${s.desc}</p><div class="a-press dead" style="height:64px;--y:40px"></div><button class="lnk">${s.secondary}</button>`
+      : `<h3>${s.picture}，${s.hz}。</h3>${facts([['连接', '雷雳，' + s.cable], ['HDR', S.hdrText[s.hdr]], ['上次检查', '14:02'], ['显示范围', '仅外屏']])}<div class="acts" style="margin-top:18px"><button class="lnk">重新识别显示器</button><button class="lnk">显示设置</button></div>`,
+    HDR: (s) => { const e = S.explain[s.hdr === 'on' ? 'on' : 'off']; return `<h3>${e.title}</h3><p>${e.body}</p>${facts(e.facts())}`; },
+    截图: () => `<h3>截图时先压暗，截完恢复。</h3><p>HDR 开着时，普通截图容易发白。截图那一刻会临时降到 240 尼特。</p><div class="a-line a-foot"><span>截图防过曝</span>${sw('截图防过曝', true)}</div>`,
+    修复: (s) => s.pct
+      ? `<div class="a-line"><span class="str">${s.stage}</span></div><div class="a-press" role="progressbar" aria-valuenow="${s.pct}" aria-valuemin="0" aria-valuemax="100" data-pct="${s.pct}">${press(s.pct)}</div><p class="mono mut" style="margin-bottom:6px">${s.meta}</p><p>${s.desc}</p><div class="acts" style="margin-top:12px"><button class="lnk">看全部步骤</button></div>`
+      : `<h3>${s.hdr === 'on' ? '现在不需要修复。' : '重新插拔后会自动复查。'}</h3><p>${s.line}</p><div class="acts" style="margin-top:18px"><button class="lnk">仍然修复一次</button><button class="lnk">上次的日志</button></div>`
+  };
+  const caps = (s) => ({
+    亮度: s.bright.on ? s.bright.label : '—', 画面: s.cable === '未连接' ? '没有信号' : `${s.picture} / ${s.hz}`,
+    HDR: S.hdrText[s.hdr], 截图: '防过曝 开', 修复: s.pct ? s.meta.split(' · ')[0] : s.tone === 'act' ? '等重新插拔' : '不需要'
+  });
+
+  const panel = (key, theme, tab) => {
+    const s = S.states[key], c = caps(s), first = tab || { repairing: '修复', nodisplay: '画面' }[key] || '亮度';
+    const flag = { replug: 'HDR' }[key], idle = { stopped: '亮度' }[key];
+    const el = H(`<section class="shell a t-${theme}" aria-label="Studio Display XDR">
+      <header class="a-mast">
+        <div><div class="a-four" role="status" aria-label="${s.four}"><span>${s.four.slice(0, 2)}</span><span>${s.four.slice(2)}</span></div><div class="a-name">Studio Display XDR</div></div>
+        <div class="a-nav" role="tablist" aria-orientation="vertical">${Object.keys(tabs).map((t) => `<button role="tab" aria-selected="${t === first}" tabindex="${t === first ? 0 : -1}" data-t="${t}">${t === flag ? '<span class="flag"></span>' : t === idle ? '<span class="flag idle"></span>' : ''}${t}<span class="cp">${c[t]}</span></button>`).join('')}</div>
+      </header><div class="a-rule"></div>
+      ${s.title && s.cable !== '未连接' ? `<div class="band a-band" data-tone="${s.tone}" style="border-top:0"><h3>${s.title}</h3><p>${s.desc}</p><div class="acts"><button class="btn">${s.primary}</button>${s.secondary ? `<button class="lnk" data-go="HDR">${s.secondary}</button>` : ''}</div></div>` : ''}
+      <div class="a-body" role="tabpanel"></div></section>`);
+    const body = el.querySelector('.a-body');
+    const go = (t) => {
+      el.querySelectorAll('[role=tab]').forEach((b) => { b.setAttribute('aria-selected', b.dataset.t === t); b.tabIndex = b.dataset.t === t ? 0 : -1; });
+      body.innerHTML = tabs[t](s); body.classList.toggle('tall', !(s.title && s.cable !== '未连接'));
+      const lp = body.querySelector('[data-lap]'); if (lp && s.lap) { if (s.lap === 'lit') S.slider(lp, { handle: '.n', lap: true }); S.watch(lp, () => { lp.querySelector('.n').firstChild.data = S.laptop; place(lp, S.laptop / 100); }); }
+      const sl = body.querySelector('[data-ext]');
+      if (sl) { S.slider(sl, { handle: '.n' }); S.watch(sl, () => { sl.querySelector('.n').firstChild.data = S.brightness; const n = body.querySelector('[data-nits]'); n.textContent = s.bright.sdr ? S.nits(S.brightness) + ' 尼特' : ''; place(sl, S.brightness / 100); }); }
+      const p = body.querySelector('[data-pct]'); if (p) requestAnimationFrame(() => place(p, s.pct / 100));
+    };
+    el.addEventListener('click', (e) => { const t = e.target.closest('[data-t],[data-go]'); if (t) go(t.dataset.t || t.dataset.go); const w = e.target.closest('.sw'); if (w) w.setAttribute('aria-checked', w.getAttribute('aria-checked') !== 'true'); });
+    el.querySelector('.a-nav').addEventListener('keydown', (e) => { const d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!d) return; const b = [...el.querySelectorAll('[role=tab]')], i = b.indexOf(document.activeElement), n = b[(i + d + b.length) % b.length]; n.focus(); go(n.dataset.t); e.preventDefault(); });
+    go(first); requestAnimationFrame(() => S.views.forEach((f) => f()));
+    return el;
+  };
+
+  const repair = (kind, theme) => {
+    const r = S.repairs[kind], at = (i) => (i < r.step ? 'done' : i === r.step ? 'now' : '');
+    const times = r.log.map((l) => l[0].slice(0, 5));
+    const el = H(`<section class="shell a-win t-${theme}" role="dialog" aria-label="修复 Studio Display XDR">${close}
+      <header class="a-mast"><div><div class="a-four" role="status" aria-label="${r.four}"><span>${r.four.slice(0, 2)}</span><span>${r.four.slice(2)}</span></div><div class="a-name">Studio Display XDR</div></div>
+        <ol class="a-steps">${S.steps.map((t, i) => `<li class="${at(i)}" ${i === r.step ? 'aria-current="step"' : ''}>${i < r.step ? `<span class="tick">${times[Math.min(i, times.length - 1)]}</span>` : ''}${t}${i === r.step ? `<span class="cp">${r.meta}</span>` : ''}</li>`).join('')}</ol></header>
+      ${kind === 'running'
+        ? `<div class="a-press" role="progressbar" aria-valuenow="${r.pct}" aria-valuemin="0" aria-valuemax="100" data-pct>${press(r.pct)}</div>`
+        : `<div class="band a-big" data-tone="${r.tone}">${kind === 'waiting'
+          ? `<ol class="a-123"><li><b>1</b>拔下雷雳线<span>5K60 会暂时断开</span></li><li><b>2</b>再插回去<span>等画面重新出现</span></li><li><b>3</b>等它自动复查<span>还不行，就重启 Windows</span></li></ol>`
+          : `<h3>${r.title}</h3><p>${r.desc}</p>`}</div>`}
+      <div class="a-cols" ${kind === 'running' ? '' : 'style="padding-top:24px"'}>
+        <div>${kind === 'running' ? `<h3>${r.title}</h3><p>${r.desc}</p>` : kind === 'waiting' ? `<h3>5K60 已经好了，只剩 HDR</h3><p>不急着插拔也没关系，现在就能正常用。</p>` : `<dl class="a-facts" style="margin-top:0"><div><dt>5K60</dt><dd>已通过</dd></div><div><dt>HDR</dt><dd>${kind === 'done' ? '已开启' : '未通过'}</dd></div><div><dt>亮度</dt><dd>${kind === 'done' ? '已核对' : '可以调节'}</dd></div><div><dt>${kind === 'done' ? '用时' : '已试'}</dt><dd>${kind === 'done' ? '1 分 38 秒' : '2 轮'}</dd></div></dl>`}</div>
+        <ol class="a-log">${r.log.map(([t, x]) => `<li><span class="mono mut">${t}</span><span>${x}</span></li>`).join('')}</ol>
+      </div>
+      <footer><div class="acts">${r.links.map((l) => `<button class="lnk">${l}</button>`).join('')}</div>${S.foot(r)}</footer></section>`);
+    const p = el.querySelector('[data-pct]'); if (p) requestAnimationFrame(() => place(p, r.pct / 100));
+    return el;
+  };
+
+  // 托盘图标：压在线上的方块
+  const icon = (key) => ({
+    ok: '<svg viewBox="0 0 16 16"><path d="M1 8h14" stroke="currentColor"/><path fill="currentColor" d="M5 4h7v8H5z"/></svg>',
+    repairing: '<svg viewBox="0 0 16 16"><path d="M1 8h14" stroke="currentColor"/><path fill="var(--bar,var(--paper))" stroke="currentColor" d="M5.500 4.500h6v7h-6z"/><path fill="currentColor" d="M5 8h7v4H5z"/></svg>',
+    replug: '<svg viewBox="0 0 16 16"><path d="M1 8h3M13 8h2" stroke="currentColor"/><path fill="#f4a000" stroke="currentColor" d="M5.500 4.500h6v7h-6z"/></svg>',
+    nodisplay: '<svg viewBox="0 0 16 16"><path d="M1 8h14" stroke="currentColor" stroke-dasharray="2 2"/></svg>',
+    stopped: '<svg viewBox="0 0 16 16"><path d="M1 8h4M12 8h3" stroke="currentColor"/><path fill="none" stroke="currentColor" d="M5.500 4.500h6v7h-6z"/></svg>'
+  })[key];
+
+  S.dir.a = {
+    key: 'a', letter: 'A', name: '刊头', from: '网站的刊头，和压在横线上的 Resume',
+    idea: '四个字说清现在的状态，右边五行就是全部功能。滑轨是那条横线，数字压在线上走。',
+    panel, repair, icon, explain: (k, theme) => panel(S.explain[k].state, theme, 'HDR')
+  };
+})();
+</script>
+<script>
+// 方向 B 显影
+(() => {
+  const S = window.SDM, H = S.html;
+  const sw = (label, on) => `<button class="sw" role="switch" aria-label="${label}" aria-checked="${on}"><i>开</i><i>关</i></button>`;
+  const cv = (w, h, cls = '') => `<canvas class="dots ${cls}" width="${w}" height="${h}" aria-hidden="true"></canvas>`;
+  const close = `<button aria-label="关闭"><svg viewBox="0 0 10 10" stroke="currentColor" fill="none"><path d="M0 0l10 10M10 0L0 10"/></svg></button>`;
+
+  const lap = (s) => `<div class="b-lap ${s.lap}"><div class="b-line"><span><span class="str">内屏</span> <span class="mut kd">${S.lapText[s.lap]}</span></span><span class="v" data-lv></span></div><div class="b-ramp s ${s.lap === 'lit' ? '' : 'dead'}" data-lap ${s.lap === 'lit' ? S.sliderAttrs('内屏亮度') : ''}>${cv(104, 4, 'ramp')}<i></i></div></div>`;
+  const panel = (key, theme, legend) => {
+    const s = S.states[key], dark = theme === 'dark', off = key === 'nodisplay';
+    const alt = off ? '没有信号' : `画面预览：亮度 ${S.brightness}%，HDR ${S.hdrText[s.hdr]}`;
+    const el = H(`<section class="shell b t-${theme}" aria-label="Studio Display XDR">
+      <div class="b-pic" role="img" aria-label="${alt}">${cv(120, 68)}</div>
+      <header class="b-head"><h2 role="status">${s.four}</h2><span class="mono mut">${off ? 'Studio Display XDR' : `${s.picture}<br>${s.hz}${s.hdr === 'on' ? '  HDR' : s.hdr === 'off' ? '  <s>HDR</s>' : ''}`}</span></header>
+      ${legend ? `<div class="a-rule"></div><ul class="b-legend">
+          <li>${cv(16, 16, 'k1')}<div><b>点的疏密是外屏的亮度</b><p>${s.bright.sdr ? `${S.brightness}%，约 ${S.nits(S.brightness)} 尼特。这是 Windows 的 SDR 内容亮度，不是背光。` : `${S.brightness}%。HDR 没开，调的是背光。`}</p></div></li>
+          <li>${cv(16, 16, 'k2')}<div><b>有颜色是 HDR</b><p>${s.hdr === 'on' ? '已开启。关掉时整张图只剩黑白。' : '现在是黑白，因为 Windows 没有从这次连接里认出 HDR。重新插拔会让它重新识别。'}</p></div></li>
+          <li>${cv(16, 16, 'k3')}<div><b>画面完整是连接正常</b><p>5120 × 2880，60 Hz。正在修复时从下往上显影，没有信号时只剩散点。</p></div></li></ul>`
+      : `${s.title ? `<div class="band b-band" data-tone="${s.tone === 'none' ? 'calm' : s.tone}"><h3>${s.title}</h3>${key === 'replug' ? cv(37, 18, 'plug') : '<span></span>'}<p>${s.desc}</p><div class="acts">${s.primary ? `<button class="btn">${s.primary}</button>` : ''}${s.secondary ? `<button class="lnk" data-legend>${s.secondary}</button>` : ''}</div></div>` : ''}
+        ${s.pct ? `<div class="b-bright"><div class="b-line"><span class="str" style="font-weight:600;font-size:16px">${s.stage}</span><span class="v">${s.pct}%</span></div><p class="mono mut" style="margin:2px 0 6px">${s.meta}</p><p>${s.desc}</p></div>` : ''}
+        ${s.pct ? '' : off ? `<div class="b-bright"><div class="b-line"><span class="str">外屏</span><span class="v">—</span></div><p class="b-note">${s.bright.note}</p>${lap(s)}</div>` : `<div class="b-bright"><div class="b-line"><span><span class="str">外屏</span> <span class="mut kd">${s.bright.label}</span></span><span class="v" data-v></span></div>
+          <div class="b-ramp" data-ext ${S.sliderAttrs('外屏，' + s.bright.label)}>${cv(104, 8, 'ramp')}<i></i></div><p class="b-note">${s.bright.note}</p>${lap(s)}</div>`}
+        ${off || s.pct || key === 'replug' ? '' : `<div class="b-rows">${s.keys === false ? '' : `<div><span>用亮度键调外屏</span>${sw('用亮度键调外屏', true)}</div>`}<div><span>截图防过曝</span>${sw('截图防过曝', true)}</div></div>`}`}
+      <footer class="b-foot">${s.pct ? '<button class="lnk">看全部步骤</button>' : off ? '' : '<button class="lnk">修复</button>'}${off ? '' : '<button class="lnk">显示设置</button>'}<button class="lnk" data-legend>${legend ? '返回' : '这张图怎么看'}</button></footer></section>`);
+    const pic = el.querySelector('.b-pic canvas'); pic.style.cssText = 'width:360px;height:204px';
+    const draw = () => { if (!off && !s.pct) pic.parentElement.setAttribute('aria-label', `画面预览：亮度 ${S.brightness}%，HDR ${S.hdrText[s.hdr]}`); S.paint(pic, { b: off || s.pct ? 0.62 : S.brightness / 100, hdr: s.hdr === 'on', reveal: s.pct ? s.pct / 100 : 1, blank: off, frame: off, dark }); };
+    const lp = el.querySelector('[data-lap]'); if (lp) { S.paintRamp(lp.querySelector('canvas'), dark, s.lap !== 'lit'); if (s.lap === 'lit') S.slider(lp, { handle: 'i', lap: true }); S.watch(lp, () => { el.querySelector('[data-lv]').textContent = s.lap ? S.laptop + '%' : '—'; lp.style.setProperty('--x', Math.round(S.laptop / 100 * 303 / 3) * 3 + 'px'); }); }
+    const sl = el.querySelector('[data-ext]');
+    if (sl) { S.slider(sl, { handle: 'i' }); S.paintRamp(sl.querySelector('canvas'), dark); S.watch(sl, () => { el.querySelector('[data-v]').textContent = S.brightness + '%'; sl.style.setProperty('--x', Math.round(S.brightness / 100 * 297 / 3) * 3 + 'px'); }); }
+    S.watch(pic, draw);
+    const pl = el.querySelector('.plug'); if (pl) S.paintPlug(pl, 8);
+    if (legend) {
+      const k = (c, o) => S.paint(el.querySelector(c), { b: 0.62, dark, ...o });
+      S.watch(el.querySelector('.k1'), () => k('.k1', { b: S.brightness / 100 })); k('.k2', { hdr: s.hdr === 'on' }); k('.k3', { reveal: 0.55 });
+    }
+    el.addEventListener('click', (e) => {
+      const w = e.target.closest('.sw'); if (w) w.setAttribute('aria-checked', w.getAttribute('aria-checked') !== 'true');
+      if (e.target.closest('[data-legend]') && !off) { const n = panel(key, theme, !legend); el.replaceWith(n); S.views.forEach((f) => f()); }
+    });
+    return el;
+  };
+
+  const repair = (kind, theme) => {
+    const r = S.repairs[kind], dark = theme === 'dark';
+    const el = H(`<section class="shell b-win t-${theme}" role="dialog" aria-label="修复 Studio Display XDR">
+      <div class="cap"><span>Studio Display XDR</span>${close}</div>
+      <div class="b-stage">${cv(180, 90, 'pic')}<ol class="b-levels">${S.steps.map((t, i) => `<li class="${i < r.step ? 'done' : i === r.step ? 'now' : ''}" ${i === r.step && kind !== 'running' ? `data-tone="${r.tone}"` : ''} style="bottom:${[12, 28, 56, 83, 94][i]}%">${t}</li>`).join('')}${kind === 'running' ? `<span class="head" style="bottom:${r.pct}%"></span>` : ''}</ol></div>
+      ${kind === 'running' ? '' : `<div class="band b-act" data-tone="${r.tone}"><div><h3>${r.title}</h3><p>${r.desc}</p></div>${kind === 'waiting' ? `<div class="b-plugs"><figure>${cv(37, 18, 'p1')}<figcaption>1　拔下</figcaption></figure><figure>${cv(37, 18, 'p2')}<figcaption>2　插回去</figcaption></figure></div>` : ''}</div>`}
+      <div class="b-cols"><div>${kind === 'running' ? `<p class="b-pct">${r.pct}<small>%</small></p><h3>${r.title}</h3><p class="mono mut" style="margin-bottom:6px">${r.meta}</p><p>${r.desc}</p>`
+        : `<dl class="a-facts" style="margin-top:0"><div><dt>5K60</dt><dd>${kind === 'waiting' ? '可以正常用' : '已通过'}</dd></div><div><dt>HDR</dt><dd>${{ waiting: '等重新插拔', failed: '未通过', done: '已开启' }[kind]}</dd></div><div><dt>亮度</dt><dd>${kind === 'done' ? '已核对' : '可以调节'}</dd></div><div><dt>${kind === 'done' ? '用时' : '已试'}</dt><dd>${kind === 'done' ? '1 分 38 秒' : '2 轮'}</dd></div></dl>`}</div>
+        <ol class="a-log">${r.log.map(([t, x]) => `<li><span class="mono mut">${t}</span><span>${x}</span></li>`).join('')}</ol></div>
+      <footer><div class="acts">${r.links.map((l) => `<button class="lnk">${l}</button>`).join('')}</div>${S.foot(r)}</footer></section>`);
+    S.paint(el.querySelector('.pic'), { b: 0.62, hdr: kind === 'done', reveal: kind === 'running' ? r.pct / 100 : 1, dark });
+    const a = el.querySelector('.p1'), b = el.querySelector('.p2'); if (a) { S.paintPlug(a, 9); S.paintPlug(b, 0); }
+    return el;
+  };
+
+  // 托盘图标：一块小屏幕，填充方式就是状态
+  const scr = (inner, dash = '') => `<svg viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="none" stroke="currentColor" ${dash} d="M1.500 2.500h13v9h-13z"/><path fill="currentColor" d="M5 13h6v1H5z"/>${inner}</svg>`;
+  const dots = (y0, y1, step) => { let p = ''; for (let y = y0; y < y1; y++) for (let x = 3; x < 13; x++) if ((x + y * (step === 2 ? 1 : 2)) % step === 0) p += `M${x} ${y}h1v1h-1z`; return `<path fill="currentColor" d="${p}"/>`; };
+  const icon = (key) => ({
+    ok: scr('<path fill="currentColor" d="M3 4h10v6H3z"/>'), repairing: scr('<path fill="currentColor" d="M3 8h10v2H3z"/>' + dots(5, 8, 2)),
+    replug: scr(dots(4, 10, 2) + '<path fill="#f4a000" stroke="currentColor" d="M9.500 6.500h6v6h-6z"/>'), nodisplay: scr('', 'stroke-dasharray="2 2"'), stopped: scr(dots(4, 10, 3))
+  })[key];
+
+  S.dir.b = {
+    key: 'b', letter: 'B', name: '显影', from: '网站里未选中作品的抖点图',
+    idea: '一张小画就是显示器的现状：点越疏越亮，有颜色就是 HDR，修复时从下往上显影。',
+    panel, repair, icon, explain: (k, theme) => panel(S.explain[k].state, theme, true)
+  };
+})();
+</script>
+<script>
+// 方向 C 悬线
+(() => {
+  const S = window.SDM, H = S.html;
+  const sw = (label, on) => `<button class="sw" role="switch" aria-label="${label}" aria-checked="${on}"><i>开</i><i>关</i></button>`;
+  const close = `<div class="cap"><button aria-label="关闭"><svg viewBox="0 0 10 10" stroke="currentColor" fill="none"><path d="M0 0l10 10M10 0L0 10"/></svg></button></div>`;
+  const node = (label, val, st, more, cut) => `<li class="c-node" data-st="${st}" ${cut ? `style="--cut:${cut}"` : ''}><button aria-expanded="${!!more}"><span class="l">${label}</span><span class="v mono">${val}</span></button>${more ? `<div class="c-more">${more}</div>` : ''}</li>`;
+
+  const panel = (key, theme, open) => {
+    const s = S.states[key], off = key === 'nodisplay', e = S.explain[s.hdr === 'on' ? 'on' : 'off'];
+    const why = `<h3>${e.title}</h3><p>${e.body}</p><div class="row"><span>截图防过曝</span>${sw('截图防过曝', true)}</div>`;
+    const more = {
+      电脑: '<p>现在只亮外屏，内屏关着。</p><div class="acts"><button class="lnk">显示设置</button></div>',
+      雷雳线: '<p>线和接口都正常。画面不对时，可以让 Windows 重新识别一次。</p><div class="acts"><button class="lnk">重新识别显示器</button></div>',
+      画面: '<p>已经是这台显示器的最高规格。</p><div class="acts"><button class="lnk">显示设置</button></div>',
+      HDR: why, 亮度键: `<div class="row" style="border:0;margin:0;padding:0"><span>用亮度键调外屏</span>${sw('用亮度键调外屏', s.keys !== false)}</div>`
+    };
+    const hdrMore = s.pct ? `<h3>${s.stage}</h3><p class="mono mut" style="margin-bottom:4px">${s.meta}</p><p>${s.desc}</p>`
+      : key === 'replug' && open !== 'HDR' ? `<h3>${s.title}</h3><p>${s.desc}</p><div class="acts"><button class="btn">${s.primary}</button><button class="lnk" data-open="HDR">${s.secondary}</button></div>` : open === 'HDR' ? why : '';
+    const m = (k) => (open === k ? more[k] : '');
+    const after = s.pct || off ? 'todo' : 'ok';
+    const tone = off ? 'off' : s.tone;
+    const el = H(`<section class="shell c t-${theme}" aria-label="Studio Display XDR">
+      <div class="c-ban" data-tone="${tone}"><div class="c-four" role="status">${s.four}</div>${s.pct ? `<div class="p">${s.pct}<small>%</small></div>` : '<div class="c-name">Studio Display XDR</div>'}</div>
+      <div class="c-side"><ol class="c-line">
+        ${node('电脑', '已就绪', off ? 'end' : 'ok', m('电脑'))}
+        ${node('雷雳线', s.cable, off ? 'todo' : 'ok', off ? `<p>${s.desc}</p>` : m('雷雳线'))}
+        ${node('画面', off ? '—' : `5K60`, off ? 'todo' : 'ok', m('画面'))}
+        ${node('HDR', S.hdrText[s.hdr], s.pct ? 'now' : key === 'replug' ? 'cut' : off ? 'todo' : 'ok', hdrMore, key === 'replug' ? 'var(--act)' : '')}
+        ${node('亮度键', s.keys === false ? '已停止' : off || s.pct ? '—' : '调外屏', s.keys === false ? 'cut' : after, s.keys === false ? `<h3>${s.title}</h3><p>${s.desc}</p><div class="acts"><button class="btn">${s.primary}</button></div>` : m('亮度键'))}
+      </ol>
+      <div class="c-bright ${s.bright.on ? '' : 'dead'}"><div class="cap2"><span><span class="nm">外屏</span><span class="kd">${s.bright.label}</span></span><span class="num" data-v>—</span></div><div class="c-track" data-ext ${s.bright.on ? S.sliderAttrs('外屏，' + s.bright.label) : ''}><i></i></div></div><p class="c-note">${s.bright.note}</p>
+      <div class="c-lap ${s.lap}"><div class="cap2"><span class="nm">内屏</span><span class="kd">${S.lapText[s.lap]}</span><span class="num" data-lv>—</span></div><div class="c-track s" data-lap ${s.lap === 'lit' ? S.sliderAttrs('内屏亮度') : ''}><i></i></div></div>
+      <footer class="c-foot">${s.pct ? '<button class="lnk">看全部步骤</button>' : off ? '<button class="lnk">显示设置</button>' : '<button class="lnk">修复</button>'}${off ? '' : '<button class="lnk">显示设置</button>'}</footer></div></section>`);
+    const lp = el.querySelector('[data-lap]'); if (s.lap === 'lit') S.slider(lp, { handle: 'i', lap: true }); if (s.lap) S.watch(lp, () => { el.querySelector('[data-lv]').innerHTML = `${S.laptop}<small>%</small>`; });
+    const t = s.bright.on && el.querySelector('[data-ext]');
+    if (t) { S.slider(t, { handle: 'i' }); S.watch(t, () => { el.querySelector('[data-v]').innerHTML = `${S.brightness}<small>%</small>`; }); }
+    el.addEventListener('click', (ev) => {
+      const w = ev.target.closest('.sw'); if (w) { w.setAttribute('aria-checked', w.getAttribute('aria-checked') !== 'true'); return; }
+      const o = ev.target.closest('[data-open]'), b = ev.target.closest('.c-node > button'); if (!o && !b) return;
+      const k = o ? o.dataset.open : b.querySelector('.l').textContent; if (off || s.pct) return;
+      const n = panel(key, theme, open === k ? '' : k); el.replaceWith(n); S.views.forEach((f) => f());
+      [...n.querySelectorAll('.c-node > button')].find((x) => x.querySelector('.l').textContent === k)?.focus({ focusVisible: false });
+    });
+    return el;
+  };
+
+  const repair = (kind, theme) => {
+    const r = S.repairs[kind], groups = [[r.log[0]], [r.log[1]], [], [], []];
+    if (kind === 'running') groups[2] = [];
+    if (kind === 'waiting') groups[2] = r.log.slice(3);
+    if (kind === 'failed') groups[2] = r.log.slice(3);
+    if (kind === 'done') { groups[2] = [r.log[2]]; groups[3] = [r.log[3]]; groups[4] = [r.log[4]]; }
+    const sub = (g) => (g.length ? `<ul class="c-sub" ${kind === 'waiting' || kind === 'failed' ? 'style="margin-top:12px"' : ''}>${g.map(([t, x]) => `<li><span class="mono mut" style="line-height:22px">${t}</span><span>${x}</span></li>`).join('')}</ul>` : '');
+    const el = H(`<section class="shell c-win t-${theme}" role="dialog" aria-label="修复 Studio Display XDR">
+      <div class="c-ban" data-tone="${r.tone}"><div class="c-four" role="status">${r.four}</div>${kind === 'running' ? `<div class="p">${r.pct}<small>%</small></div>` : '<div class="c-name">Studio Display XDR</div>'}</div>
+      <div class="c-side">${close}<ol class="c-line">${S.steps.map((t, i) => {
+        const cur = i === r.step && kind !== 'done', st = i < r.step || kind === 'done' ? 'ok' : cur ? (kind === 'running' ? 'now' : 'cut') : 'todo';
+        const v = i < r.step || kind === 'done' ? groups[i][0]?.[0].slice(0, 5) || '' : cur ? r.meta : '';
+        const more = cur ? `<h3>${r.title}</h3><p>${r.desc}</p>${kind === 'running' ? '' : sub(groups[2])}` : (i < r.step || kind === 'done') && groups[i][0] ? `<p class="mut" style="margin:-6px 0 -4px">${groups[i][0][1]}</p>` : '';
+        return node(t, v, st, more, { waiting: 'var(--act)', failed: 'var(--fail)' }[kind]);
+      }).join('')}</ol>
+      ${kind === 'done' ? `<p style="padding:0 40px 20px 76px;font-size:14.5px;line-height:23px">${r.title}。${r.desc}</p>` : ''}
+      <footer><div class="acts">${r.links.map((l) => `<button class="lnk">${l}</button>`).join('')}</div>${S.foot(r)}</footer></div></section>`);
+    return el;
+  };
+
+  // 托盘图标：线走下来，拐弯，停在方块上
+  const ic = (d, x = "") => `<svg viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" d="${d}"/>${x}</svg>`;
+  const icon = (key) => ({
+    ok: ic("M3 1h2v13H3zM5 12h4v2H5zM9 10h6v6H9z"),
+    repairing: ic("M3 1h2v5H3zM1 6h6v6H1zM3 13h2v1H3zM7 13h2v1H7zM11 13h2v1h-2z"),
+    replug: ic("M3 1h2v3H3zM3 12h2v2H3zM5 12h4v2H5zM9 10h6v6H9z", `<path fill="#f4a000" stroke="currentColor" d="M1.500 4.500h5v5h-5z"/>`),
+    nodisplay: ic("M3 1h2v4H3zM3 13h2v1H3zM7 13h2v1H7zM11 13h2v1h-2z", `<path fill="none" stroke="currentColor" d="M1.500 5.500h5v5h-5z"/>`),
+    stopped: ic("M3 1h2v13H3zM5 12h4v2H5z", `<path fill="none" stroke="currentColor" d="M9.500 10.500h5v5h-5z"/>`)
+  })[key];
+
+  S.dir.c = {
+    key: 'c', letter: 'C', name: '悬线', from: 'Hohhot 字体：蒙古文的词挂在一条竖线上',
+    idea: '从电脑到亮度挂在一条线上，断在哪就断在哪。线走到底拐个弯，线头就是现在的亮度。',
+    panel, repair, icon, explain: (k, theme) => panel(S.explain[k].state, theme, 'HDR')
+  };
+})();
+</script>
+<script>
+(() => {
+  const S = SDM, $ = (s) => document.querySelector(s), D = ['a', 'b', 'c'].map((k) => S.dir[k]);
+  const q = new URLSearchParams(location.search), st = { state: q.get('s') || 'ok', theme: q.get('t') || 'light', kind: q.get('k') || 'running', exp: q.get('e') || 'on' };
+  const notes = {
+    a: ['数字压在进度线上，线走到哪，就修到哪。', '等你动手时，数字变成 1、2、3 三步。', '右上角的五个阶段和面板的导航是同一种排法。'],
+    b: ['画面从下往上显影，右边的刻度是五个阶段。', '5K60 好了但没有 HDR，画面就是完整的黑白。', '全部修好，颜色才回来。'],
+    c: ['线往下长，走过的步骤挂着时间，不用另看日志。', '断在哪一步，哪一步就展开说明。', '左边的四个字离远了也看得清。']
+  };
+  const fill = (el, map, key, on) => { el.innerHTML = Object.entries(map).map(([k, v]) => `<button data-v="${k}">${v.name}</button>`).join(''); el.onclick = (e) => { const b = e.target.closest('button'); if (b) { st[key] = b.dataset.v; on && on(); draw(); } }; };
+  fill($('#ctl-state'), S.states, 'state', () => { st.kind = { repairing: 'running', replug: 'waiting' }[st.state] || st.kind; st.exp = st.state === 'replug' ? 'off' : 'on'; });
+  fill($('#ctl-kind'), S.repairs, 'kind'); fill($('#ctl-exp'), S.explain, 'exp');
+  $('#ctl-theme').onclick = (e) => { const b = e.target.closest('button'); if (b) { st.theme = b.dataset.v; draw(); } };
+  const press = (id, v) => document.querySelectorAll(`${id} button`).forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v));
+  const menu = (t) => { const d = S.html(`<div class="t-${t}"></div>`); d.append(
+    S.html(`<div class="shell mn t-${t}" role="menu"><b style="font-weight:600">打开面板</b><hr><span>恢复 5K60 与 HDR</span><span>用亮度键调外屏<i style="font-style:normal">✓</i></span><span>截图防过曝<i style="font-style:normal">✓</i></span><hr><span>显示设置</span><span class="on">更多<i style="font-style:normal">›</i></span><hr><span>退出</span></div>`),
+    S.html(`<div class="shell mn t-${t}" role="menu"><span>修复日志</span><span>安装目录</span><span>自动修复权限</span><span>检查热插拔</span></div>`)); return d; };
+  function draw() {
+    document.body.className = 't-' + st.theme;
+    press('#ctl-state', st.state); press('#ctl-theme', st.theme); press('#ctl-kind', st.kind); press('#ctl-exp', st.exp);
+    $('#out-panels').replaceChildren(...D.map((d) => { const c = S.html(`<div><div class="dirhead"><b aria-hidden="true">${d.letter}</b><h3>${d.name}</h3><p>${d.idea}<br><span class="mut">来自${/^[A-Z]/.test(d.from) ? ' ' : ''}${d.from}。</span></p></div></div>`); c.append(S.desk(d.panel(st.state, st.theme), d.icon(st.state), st.theme)); return c; }));
+    $('#out-repair').replaceChildren(...D.map((d) => { const c = S.html(`<div class="win"><div class="stage"></div><aside><h3>${d.letter} ${d.name}</h3><ul>${notes[d.key].map((n) => `<li>${n}</li>`).join('')}</ul></aside></div>`); c.firstElementChild.append(d.repair(st.kind, st.theme)); return c; }));
+    $('#out-explain').replaceChildren(...D.map((d) => { const c = S.html('<div class="ex"></div>'); c.append(d.explain(st.exp, st.theme)); return c; }));
+    $('#out-mix').replaceChildren(D[0].panel('repairing', st.theme), D[1].repair('running', st.theme));
+    $('#out-menu').replaceChildren(menu('light'), menu('dark'));
+    $('#out-icons').innerHTML = `<span class="hd"></span>${Object.values(S.states).map((s) => `<span class="hd">${s.name}</span>`).join('')}` + D.map((d) => `<span>${d.letter}</span>${Object.keys(S.states).map((k) => `<span>${d.icon(k)}${d.icon(k).replace('<svg', '<svg class="x"')}</span>`).join('')}`).join('');
+    requestAnimationFrame(() => S.views.forEach((f) => f()));
+  }
+  const all = $('#out-all');
+  D.forEach((d) => {
+    const x = S.html(`<details><summary>${d.letter} ${d.name}</summary></details>`);
+    x.addEventListener('toggle', () => { if (!x.open || x.children.length > 1) return;
+      for (const t of ['light', 'dark']) { const s = S.html(`<div class="sheet t-${t}"></div>`);
+        for (const k in S.states) { const f = S.html(`<figure><figcaption>${S.states[k].name}</figcaption></figure>`); f.prepend(d.panel(k, t)); s.append(f); }
+        for (const k in S.repairs) { const f = S.html(`<figure><figcaption>修复窗口：${S.repairs[k].name}</figcaption></figure>`); f.prepend(d.repair(k, t)); s.append(f); }
+        x.append(s); }
+      requestAnimationFrame(() => S.views.forEach((f) => f())); });
+    if (q.get('all') === d.key || q.get('all') === '1') x.open = true; all.append(x);
+  });
+  draw(); document.fonts?.ready.then(() => S.views.forEach((f) => f()));
+})();
+</script>
+</body>
+</html>

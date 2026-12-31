@@ -1,0 +1,1 @@
+[{"wait":900,"eval":"(() => { DUO.go(false); F.go(false); document.querySelector('.wrap').hidden = true; return [STATES.panels.length, STATES.windows.length, STATES.menus.length].join(); })()"},{"eval":"(() => { const t = performance.now(), r = SDM.measure('fr', STATES); r.ms = Math.round(performance.now() - t); return JSON.stringify(r, null, 1); })()"}]

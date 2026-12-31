@@ -1,0 +1,4 @@
+[{"wait":900},{"eval":"LANGS.same.go(false); LANGS.film.go(false); 1"},{"eval":"LANGS.same.pick('replug', true); 1"},{"wait":300},{"shot":"langs-b1.png","clip":"document.querySelector('#same')"},
+{"eval":"document.querySelector('#words').scrollIntoView({behavior:'instant'}); 1"},{"wait":1500},{"shot":"langs-b5.png"},
+{"eval":"LANGS.speak('ja', 'bar'); document.querySelector('#try').scrollIntoView({behavior:'instant'}); scrollBy({top:120, behavior:'instant'}); 1"},{"wait":1200},{"shot":"langs-b3.png"},
+{"eval":"document.querySelector('#all').scrollIntoView({behavior:'instant'}); 1"},{"wait":1200},{"shot":"langs-b4.png"}]

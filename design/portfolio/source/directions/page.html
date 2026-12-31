@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海报：三个方向</title>
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="poster.css">
+<style>
+:root{--paper:#f8f7f5;--ink:#454545;--deep:#001122;--second:rgba(0,17,34,.66);--hair:rgba(0,17,34,.26);--w:600px}
+html{scroll-behavior:smooth;scroll-padding-top:28px}
+body{background:var(--paper);color:var(--ink);font:17px/1.75 "P Garamond","Noto Serif SC",serif;font-feature-settings:"lnum","kern"}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+p,figcaption{text-wrap:pretty}
+h1,h2,h3{color:var(--deep);font-weight:600;line-height:1.2}
+nav{position:fixed;left:32px;top:36px;width:112px;z-index:2}
+nav ol{list-style:none;position:relative;padding:4px 0 34px}
+nav ol::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--deep)}
+nav a{position:relative;display:block;padding:9px 0 9px 28px;line-height:1.35;color:var(--second);text-decoration:none}
+nav a::before{content:"";position:absolute;left:0;top:50%;width:18px;height:3px;margin-top:-1.5px;background:var(--deep)}
+nav a:hover{color:var(--deep)}
+nav a[aria-current]{color:var(--deep)}
+nav a[aria-current]::before{width:15px;height:15px;left:-6px;margin-top:-7.5px}
+#pause{display:block;margin-top:14px;padding:4px 0;color:var(--deep);border-bottom:1px solid var(--deep);line-height:1.5}
+main{margin-left:176px;padding:28px 32px 96px 0}
+header p{max-width:min(44em,var(--all));margin-top:12px}
+header h1{font-size:40px}
+section{padding-top:72px}
+.head{max-width:var(--all);display:flex;align-items:baseline;gap:20px;border-bottom:3px solid var(--deep);padding-bottom:10px}
+.head h2{font-size:56px;line-height:1.1}
+.head .pick{margin-left:auto;background:#f4a000;color:var(--deep);padding:2px 14px 3px;font-size:19px;font-weight:600;align-self:center}
+.body{display:grid;gap:28px 32px;grid-template-columns:var(--w) var(--w);margin-top:28px;justify-content:start}
+.sheet{position:relative;display:block;width:var(--w);aspect-ratio:2/3;overflow:hidden;background:var(--paper);outline:1px solid var(--hair);text-align:left;line-height:normal;cursor:zoom-in}
+.sheet:focus-visible,nav a:focus-visible,#pause:focus-visible,dialog button:focus-visible{outline:3px solid var(--deep);outline-offset:4px}
+.sheet .poster{position:relative}
+.say{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:24px 32px;max-width:var(--all)}
+.say h3{font-size:18px;margin-bottom:4px}
+.cards{grid-column:1/-1;max-width:var(--all);border-top:1px solid var(--hair);padding-top:16px}
+.cards>div{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:10px}
+.cards h3{font-size:18px}
+figure{min-width:0}
+figure .pic{aspect-ratio:16/9;overflow:hidden;outline:1px solid var(--hair);background:var(--paper);display:grid;place-items:center}
+figure canvas{width:100%;height:auto;image-rendering:auto}
+figure canvas.dots{image-rendering:pixelated;max-width:none;justify-self:start;align-self:start}
+figcaption{color:var(--second);font-size:15px;margin-top:6px}
+.wide .body{grid-template-columns:var(--w) var(--w) minmax(300px,560px)}
+.wide .say,.wide .cards{grid-column:3;max-width:none}
+.wide .say{grid-template-columns:1fr;align-content:start;gap:18px}
+.wide .body{grid-template-rows:auto 1fr}
+.wide .sheet{grid-row:1/3}
+.wide .cards{align-self:end}
+.wide .cards>div{grid-template-columns:1fr;gap:16px}
+.one .body{grid-template-columns:var(--w)}
+.one .say,.one .cards>div,.one .why ol{grid-template-columns:1fr}
+.why{max-width:var(--all)}
+.why ol{list-style:none;counter-reset:n;margin-top:22px;display:grid;grid-template-columns:repeat(3,1fr);gap:24px 32px}
+.why li h3{font-size:22px;margin-bottom:6px;line-height:1.4}
+.why p.end{margin-top:32px;border-top:1px solid var(--hair);padding-top:16px}
+dialog{border:0;padding:0;margin:auto;background:none;max-width:none;max-height:none;width:100vw;height:100vh;overflow:auto;overscroll-behavior:contain}
+dialog::backdrop{background:rgba(69,69,69,.94)}
+dialog .sheet{margin:16px auto;outline:0;width:var(--big)}
+dialog.full .sheet{width:1600px;cursor:zoom-out}
+dialog button{position:fixed;right:24px;top:20px;background:var(--paper);color:var(--deep);padding:6px 18px;font-size:18px;z-index:1}
+@media (max-width:1100px){
+nav{position:static;width:auto;padding:24px 24px 0;display:flex;align-items:flex-start;gap:28px}
+nav ol{display:flex;flex:1;gap:34px;padding:0 0 0 6px}
+nav ol::before{right:0;bottom:auto;width:auto;height:3px}
+nav a{padding:22px 0 4px}
+nav a::before{left:0;top:0;width:3px;height:16px;margin:0}
+nav a[aria-current]::before{left:-6px;top:-6px;margin:0}
+#pause{margin:14px 0 0}
+main{margin:0;padding:20px 24px 72px}
+section{padding-top:44px}
+header h1{font-size:32px}.head h2{font-size:46px}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav aria-label="三个方向">
+  <ol>
+    <li><a href="#a">断了一行</a></li>
+    <li><a href="#b">二十下</a></li>
+    <li><a href="#c">黑一会儿</a></li>
+    <li><a href="#why">选了哪张</a></li>
+  </ol>
+  <button id="pause" type="button">暂停</button>
+</nav>
+<main>
+  <header>
+    <h1>海报：三个方向</h1>
+    <p>每张都是完整的海报，中文、英文各一张，自己会播。点一下看大图，大图就是印出来的样子。选定的那张推出了网站封面、作品名的字标、图标和 GitHub 的图。这些是最早的草稿，上面的话后来改过。</p>
+  </header>
+
+  <section id="a" data-poster="a">
+    <div class="head"><h2>断了一行</h2><span class="pick">选了这张</span></div>
+    <div class="body">
+      <div class="say">
+        <div><h3>主意</h3><p>五个大字挂在一根线上，从电脑一路走到按键。HDR 出了问题，那一行整条滑出来，线就断在那里。修好了，它自己滑回去，颜色也没了。</p></div>
+        <div><h3>好处</h3><p>和界面的「悬线」是同一根线。图标、安装包、横的竖的、浅色深色，都能从它推出来。</p></div>
+        <div><h3>代价</h3><p>三张里最克制，第一眼没有第二张抢眼。</p></div>
+      </div>
+      <div class="cards"><h3>放进网站的卡片</h3><div></div></div>
+    </div>
+  </section>
+
+  <section id="b" data-poster="b">
+    <div class="head"><h2>二十下</h2></div>
+    <div class="body">
+      <div class="say">
+        <div><h3>主意</h3><p>上面的正方形就是外屏，从暗到亮二十级，按一下亮度键亮一级：每二十个格子多亮一个，正好 5%。大大的「5」到一半亮的地方会消失。左下角的小屏是内屏，怎么按它都不变。</p></div>
+        <div><h3>好处</h3><p>三张里最抢眼，和作品集网站的点阵是一家。</p></div>
+        <div><h3>代价</h3><p>只说了亮度这一件事。点阵缩小以后会花，图标和安装包用不上它。</p></div>
+      </div>
+      <div class="cards"><h3>放进网站的卡片</h3><div></div></div>
+    </div>
+  </section>
+
+  <section id="c" data-poster="c">
+    <div class="head"><h2>黑一会儿</h2></div>
+    <div class="body">
+      <div class="say">
+        <div><h3>主意</h3><p>修的时候屏幕会黑一会儿，干脆把这句话做成海报。「黑」又糊又暗，到「儿」又亮又清楚，就是画面修回来的过程。最后的绿方块，是界面里「刚修好」的颜色。</p></div>
+        <div><h3>好处</h3><p>最有意思，一句话就记得住。</p></div>
+        <div><h3>代价</h3><p>只说了修复，要读完小字才知道是什么工具。只能是深色的。网站的卡片中英文共用一张图，它却离不开中文。</p></div>
+      </div>
+      <div class="cards"><h3>放进网站的卡片</h3><div></div></div>
+    </div>
+  </section>
+
+  <section id="why" class="why">
+    <div class="head"><h2>选了「断了一行」</h2></div>
+    <ol>
+      <li><h3>它和界面是同一样东西</h3><p>线走过五行，断在哪里，问题就在哪里。海报、界面、托盘图标放在一起，一眼看出是一家。</p></li>
+      <li><h3>换到哪里都还是它</h3><p>变成点阵照样认得出来。横的、竖的、浅色、深色都能做，中英文版面一样，封面不靠哪一种语言。</p></li>
+      <li><h3>另外两张也不浪费</h3><p>「二十下」可以配项目页里讲亮度键的那一段，「黑一会儿」配讲修复的那一段。主角还是这一张。</p></li>
+    </ol>
+  </section>
+</main>
+
+<dialog id="big" aria-label="大图"><button type="button">关闭</button><div class="sheet"></div></dialog>
+
+<script src="words.js"></script>
+<script src="dots.js"></script>
+<script src="poster-a.js"></script>
+<script src="poster-b.js"></script>
+<script src="poster-c.js"></script>
+<script src="motion.js"></script>
+<script src="site-dots.js"></script>
+<script src="covers.js"></script>
+<script>
+(() => {
+  const draw = { a: posterA, b: posterB, c: posterC }, ready = { b: readyB, c: readyC };
+  const names = { a: '断了一行', b: '二十下', c: '黑一会儿' }, tongue = { zh: '中文', en: '英文' };
+  const frozen = new URLSearchParams(location.search).get('t');                       // index.html?t=5200 holds every poster at that moment
+  const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const shows = []; let paused = quiet && frozen === null;
+
+  /* The dots of the second poster need whole pixels: 200 cells across, so the width is a multiple of 200 real pixels. */
+  function fit() {
+    const main = document.querySelector('main'), dpr = devicePixelRatio || 1, room = main.clientWidth - parseFloat(getComputedStyle(main).paddingRight);
+    const tall = innerHeight - 56, step = 200 / dpr, whole = (v) => Math.max(1, Math.floor(v / step + .001)) * step, most = Math.min(860, Math.max(tall / 1.5, 400));
+    let w = whole(Math.min((room - 32) / 2, most)); const one = w < 320; if (one) w = whole(Math.min(room, most));       // too narrow for two: one poster above the other
+    document.body.classList.toggle('one', one);
+    const wide = !one && room >= w * 2 + 64 + 300; document.body.classList.toggle('wide', wide);
+    document.documentElement.style.setProperty('--w', w + 'px'); document.documentElement.style.setProperty('--all', (wide ? Math.min(room, w * 2 + 64 + 560) : one ? w : w * 2 + 32) + 'px');
+    for (const s of shows) {
+      const box = s.dots.parentElement.clientWidth * dpr, cell = Math.max(2, Math.round(2.6 * dpr)), cols = Math.ceil(box / cell);
+      if (s.cols !== cols) { siteDots(s.cover, s.dots, cols); s.cols = cols; } s.dots.style.width = cols * cell / dpr + 'px';
+    }
+  }
+
+  function build() {
+    for (const s of document.querySelectorAll('[data-poster]')) {
+      const d = s.dataset.poster, body = s.querySelector('.body'), show = { d, refs: [], at: 0, seen: false }, say = body.firstElementChild;
+      for (const l of ['zh', 'en']) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'sheet'; b.lang = l === 'zh' ? 'zh-CN' : 'en'; b.setAttribute('aria-label', `${names[d]}，${tongue[l]}，看大图`);
+        b.innerHTML = draw[d](l); body.insertBefore(b, say); ready[d]?.(b, l); show.refs.push(MOTION[d].ready(b));
+        b.addEventListener('click', () => open(d, l));
+      }
+      const cover = document.createElement('canvas'); cover.width = 1600; cover.height = 900; COVERS[d](cover.getContext('2d'));
+      const dots = document.createElement('canvas'); dots.className = 'dots'; show.cover = cover; show.dots = dots;
+      for (const [c, words] of [[dots, '没选中的时候，网站把它变成点阵'], [cover, '选中以后']]) {
+        const f = document.createElement('figure'); f.innerHTML = `<div class="pic"></div><figcaption>${words}</figcaption>`; f.firstElementChild.append(c); s.querySelector('.cards>div').append(f);
+      }
+      new IntersectionObserver(([e]) => { if (e.isIntersecting && !show.seen) show.at = 0; show.seen = e.isIntersecting; }, { threshold: .12 }).observe(body.firstElementChild);
+      shows.push(show);
+    }
+  }
+
+  const big = document.getElementById('big'), sheet = big.querySelector('.sheet');
+  function open(d, l) {
+    const step = 200 / (devicePixelRatio || 1); big.style.setProperty('--big', Math.max(1, Math.floor(Math.min((innerHeight - 32) / 1.5, innerWidth - 32) / step)) * step + 'px');
+    sheet.innerHTML = draw[d](l); ready[d]?.(sheet, l); big.setAttribute('aria-label', `海报「${names[d]}」，${tongue[l]}，大图`); big.classList.remove('full'); big.showModal(); big.scrollTop = 0;
+  }
+  sheet.addEventListener('click', (e) => {                                            // larger or smaller, and the point under the pointer stays there
+    e.stopPropagation(); const a = sheet.getBoundingClientRect(), u = (e.clientX - a.left) / a.width, v = (e.clientY - a.top) / a.height;
+    big.classList.toggle('full'); const z = sheet.getBoundingClientRect();
+    big.scrollBy({ left: z.left + u * z.width - e.clientX, top: z.top + v * z.height - e.clientY, behavior: 'instant' });
+  });
+  big.addEventListener('click', () => big.close());
+
+  const button = document.getElementById('pause'), label = () => { button.textContent = paused ? '播放' : '暂停'; };
+  button.addEventListener('click', () => { paused = !paused; label(); });
+
+  let last = 0;
+  function tick(now) {
+    const step = Math.min(100, now - last); last = now;
+    if (!paused && !big.open) for (const s of shows) if (s.seen) { s.at = (s.at + step) % MOTION[s.d].length; for (const r of s.refs) MOTION[s.d].frame(r, s.at); }
+    requestAnimationFrame(tick);
+  }
+
+  function mark() {
+    let now = 'a'; for (const id of ['a', 'b', 'c', 'why']) if (document.getElementById(id).getBoundingClientRect().top < innerHeight * .45) now = id;
+    if (scrollY + innerHeight >= document.documentElement.scrollHeight - 4) now = 'why';
+    for (const a of document.querySelectorAll('nav a')) if (a.hash === '#' + now) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+  }
+
+  Promise.all([['100px "P Garamond"', '5%'], ['100px "P Courier"', '5%'], ['900 100px "Noto Serif SC"', '黑一会儿']].map((f) => document.fonts.load(...f))).then(() => {
+    build(); fit(); label(); mark(); addEventListener('resize', () => { fit(); mark(); }); addEventListener('scroll', mark, { passive: true });
+    if (frozen !== null) for (const s of shows) for (const r of s.refs) MOTION[s.d].frame(r, +frozen % MOTION[s.d].length); else requestAnimationFrame((n) => { last = n; tick(n); });
+  });
+})();
+</script>
+</body>
+</html>

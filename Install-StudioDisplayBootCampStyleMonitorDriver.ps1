@@ -64,6 +64,8 @@ $displayRoot = "HKLM:\SYSTEM\CurrentControlSet\Enum\DISPLAY"
 $resolutionLadderScript = Join-Path $scriptRoot "Test-StudioDisplayResolutionLadder.ps1"
 $repairScript = Join-Path $scriptRoot "Repair-StudioDisplayExternalMode.ps1"
 
+. (Join-Path $scriptRoot "StudioDisplayState.ps1")
+
 function Write-InstallLog {
     param([string]$Message)
 
@@ -75,7 +77,7 @@ function Write-InstallLog {
         }
 
         $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss.fff"
-        Add-Content -LiteralPath $script:bootCampMonitorLogPath -Value "$timestamp $Message" -Encoding UTF8
+        Add-StudioDisplayLogLine -Path $script:bootCampMonitorLogPath -Line "$timestamp $Message"
     }
 }
 
@@ -329,7 +331,9 @@ function New-MonitorInfContent {
     )
 
     $blocks = @(Split-EdidBlocks -Edid $Edid)
-    $today = Get-Date -Format "MM/dd/yyyy"
+    # Windows installs only a newer version, so a second one on the same day needs a higher number.
+    $now = Get-Date
+    $version = "{0},0.1.3.{1}" -f $now.ToString("MM/dd/yyyy", [Globalization.CultureInfo]::InvariantCulture), [int][Math]::Floor($now.TimeOfDay.TotalSeconds / 2)
     $lines = New-Object System.Collections.Generic.List[string]
 
     $lines.Add("; StudioDisplayXdrBootCampStyleMonitor.inf") | Out-Null
@@ -340,7 +344,7 @@ function New-MonitorInfContent {
     $lines.Add("Class=Monitor") | Out-Null
     $lines.Add("ClassGuid={4D36E96E-E325-11CE-BFC1-08002BE10318}") | Out-Null
     $lines.Add("Provider=%ProviderName%") | Out-Null
-    $lines.Add("DriverVer=$today,0.1.3.0") | Out-Null
+    $lines.Add("DriverVer=$version") | Out-Null
     if (-not [string]::IsNullOrWhiteSpace($CatalogFileName)) {
         $lines.Add("CatalogFile=$CatalogFileName") | Out-Null
     }
@@ -512,14 +516,11 @@ function Invoke-MonitorDriverInstall {
     $output = & pnputil.exe /add-driver $InfPath /install 2>&1
     $exitCode = $LASTEXITCODE
     $output | ForEach-Object { Write-InstallLog ([string]$_) }
-    if ($exitCode -ne 0) {
-        $joinedOutput = ($output | Out-String)
-        if ($joinedOutput -match 'Already exists in the system' -or $joinedOutput -match 'up-to-date on device') {
-            Write-InstallLog "pnputil returned exit code $exitCode, but the driver package already exists and is up-to-date; treating this as success."
-        }
-        else {
-            throw "pnputil failed with exit code $exitCode. Windows rejected the monitor driver package; check install.log for signature, trust, or rank details."
-        }
+    switch ($exitCode) {
+        0 { }
+        259 { Write-InstallLog "Windows keeps the driver that the monitor has already (code 259)." }
+        3010 { Write-InstallLog "The driver is installed. Windows asks for a restart to finish it (code 3010)." }
+        default { throw "pnputil failed with exit code $exitCode. Windows rejected the monitor driver package; check install.log for signature, trust, or rank details." }
     }
 
     & pnputil.exe /scan-devices | ForEach-Object { Write-InstallLog ([string]$_) }
