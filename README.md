@@ -647,6 +647,10 @@ excluded from version control and the release bundle.
 This project is released under the MIT License. See [LICENSE](LICENSE). The fonts
 are under the SIL Open Font License. See [OFL.txt](fonts/OFL.txt).
 
+The poster, the ads, and the videos in `design/portfolio`, and the website and GitHub
+pictures made from them, are not under the MIT License; all rights are reserved. The
+icons are under it, because the program uses them.
+
 ## Sources
 
 - Apple Support: [Use Apple Studio Display or Pro Display XDR with Boot Camp](https://support.apple.com/102086)
