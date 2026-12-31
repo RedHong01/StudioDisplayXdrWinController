@@ -268,6 +268,7 @@ All of them are in the installed controller's folder.
 | `StudioDisplaySettings.json` | What the user has chosen, and what is known about the present trouble: since when, what was tried, how often a repair has failed. An update leaves it alone. |
 | `StudioDisplayRepairStop.json` | The request to end the running repair |
 | `StudioDisplayPanelRequest.json` | The request of a second start to open the panel |
+| `StudioDisplayTrayMemory.xml` | What the next tray has to know if this one gets stuck |
 
 ## Evidence Rules
 

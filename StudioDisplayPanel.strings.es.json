@@ -139,7 +139,7 @@
     },
     "body": {
       "lidTip": "Con la tapa abierta se prueba un método más.",
-      "auto": "5K60 y HDR vuelven solos al conectar la pantalla externa, iniciar Windows o reactivar el equipo. Si desactivas esto, elige «Reparar» cuando haga falta.",
+      "auto": "Al conectar la pantalla externa, iniciar Windows o reactivar el equipo, intenta recuperar 5K60 y HDR automáticamente. Si desactivas esto, elige «Reparar» cuando haga falta.",
       "autoBoth": "Con las dos pantallas encendidas, solo HDR se activa automáticamente. Para lo demás, elige «Reparar».",
       "perm": ["Hace falta tu permiso", "Windows lo pide una vez para la reparación automática. Una reparación deja la pantalla externa en negro varias veces y desconecta las unidades conectadas a ella. Sin permiso, elige tú «Reparar» cuando haga falta."],
       "cable": "El equipo reconoce la pantalla externa. Si la imagen se ve mal, elige «Buscar otra vez». La externa parpadea una vez.",

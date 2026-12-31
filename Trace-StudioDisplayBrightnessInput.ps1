@@ -534,7 +534,10 @@ $form.TopMost = $true
 $label = New-Object System.Windows.Forms.Label
 $label.Dock = [System.Windows.Forms.DockStyle]::Top
 $label.Height = 64
-$label.Text = "请现在按键盘或鼠标上的亮度增加/减少键。监听会在 $DurationSeconds 秒后自动结束。`r`n只记录亮度键和特殊按键，不记录普通打字。`r`n日志：$LogPath"
+$label.Text = if ([Globalization.CultureInfo]::InstalledUICulture.TwoLetterISOLanguageName -eq "zh") {
+    "请现在按键盘或鼠标上的亮度增加/减少键。监听会在 $DurationSeconds 秒后自动结束。`r`n只记录亮度键和特殊按键，不记录普通打字。`r`n日志：$LogPath"
+}
+else { "Press the brightness keys of your keyboard or mouse now. The trace ends by itself after $DurationSeconds seconds.`r`nIt records brightness keys and special keys, no normal typing.`r`nLog: $LogPath" }
 
 $textBox = New-Object System.Windows.Forms.TextBox
 $textBox.Multiline = $true

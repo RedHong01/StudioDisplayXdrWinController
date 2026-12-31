@@ -540,7 +540,7 @@ public class FakeWindows : NativeWindow
     }
     Assert-Trace "all normal keys together leave one line without a code" $lines "OTHER KEY pressed. Normal keys are not recorded and not mentioned again."
     Assert-That "the window shows the same lines as the log" (($shown -replace '(?m)^\S+ \S+ ').TrimEnd() -eq ($lines -join "`r`n")) $shown
-    Assert-That "the window says that normal typing is not recorded" ($explanation -match '只记录亮度键和特殊按键' -and $explanation -match '不记录普通打字') $explanation
+    Assert-That "the window says that normal typing is not recorded" ($explanation -match '只记录亮度键和特殊按键，不记录普通打字|records brightness keys and special keys, no normal typing') $explanation
     Assert-That "every key reaches the other programs too, and in the end nothing listens any more" ($window.Swallowed -eq 0 -and -not $window.Hooked -and $window.Handle -eq [IntPtr]::Zero) "swallowed $($window.Swallowed), hooked $($window.Hooked), handle $($window.Handle)"
 }
 finally {

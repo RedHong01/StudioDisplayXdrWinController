@@ -6,7 +6,9 @@
   controller and says with every step what it does. Windows lists the controller
   among its installed apps, and `Uninstall` there removes all of it: the files,
   the settings, the task, its entries in Windows, and, if you want, the monitor
-  driver that a repair has installed.
+  driver that a repair has installed. It needs Windows 11, version 24H2 or later.
+- If you refuse the permission for the automatic repair at an update, the task of
+  the earlier version is not used any more.
 - Every window can be seen coming and going, unless Windows is set to show no
   animations.
 - A new panel replaces the tray's long menu and its message boxes. It shows computer,
@@ -177,7 +179,6 @@
 - A repair task that the user disabled stays disabled.
 - The one-click repair no longer starts a second repair if the automatic one
   began while its question was open.
-
 - `Refresh-StudioDisplayXdrLink.ps1` never sends the graphics reset hotkey and
   never opens the Windows projection window. Its options `-SkipGraphicsHotkey`,
   `-AllowGraphicsHotkey` and `-AllowDisplaySwitchRefresh` are gone, and so is

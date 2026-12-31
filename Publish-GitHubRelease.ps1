@@ -65,17 +65,18 @@ $notesFile = Join-Path $env:TEMP "StudioDisplayXdrWinController-$tag-notes.md"
 @"
 ## Studio Display XDR Win Controller $tag
 
-Open-source PowerShell utilities for Apple Studio Display XDR on Windows 11. So far tested on one computer. Studio Display
-and Studio Display XDR are Apple products. This tool is not affiliated with Apple.
+Open-source PowerShell utilities for Apple Studio Display XDR on Windows 11, version 24H2 or later. Dropline is the short
+name. So far tested on one computer. Studio Display and Studio Display XDR are Apple products. This tool is not affiliated
+with Apple.
 
 ### Install or update
 
-Download ``Dropline-Setup-$version.exe`` and open it. Windows asks for permission once, for the automatic repair; the
-program is then called ``Windows PowerShell``. The file is not signed, so Windows may say that it protected your PC: choose
+Download ``Dropline-Setup-$version.exe`` and open it. Windows asks for permission for the automatic repair, and once more if
+an old version runs with administrator rights; the program is then called ``Windows PowerShell``. The file is not signed, so Windows may say that it protected your PC: choose
 ``More info``, then ``Run anyway``. While Smart App Control is on, Windows makes no exception and the file cannot be opened.
 To remove it, use ``Installed apps`` in the settings of Windows.
 
-``$ProjectName-v$version.zip`` holds the same as scripts, with ``README.md`` and ``CHANGELOG.md``.
+``$ProjectName-v$version.zip`` holds the scripts and the diagnostic tools, with ``README.md`` and ``CHANGELOG.md``.
 "@ | Set-Content -LiteralPath $notesFile -Encoding UTF8
 
 # gh reports an unknown tag as an error, and Windows PowerShell would end the script on that output.

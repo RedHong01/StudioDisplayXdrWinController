@@ -39,7 +39,7 @@ This project packages the setup work in this folder into a reusable toolset:
 
 ## Requirements
 
-- Windows 11
+- Windows 11, version 24H2 or later; older ones do not tell whether HDR is on
 - Apple Studio Display XDR connected over Thunderbolt, USB4, or Thunderbolt 5.
   The panel does not find an older Studio Display; only `F14`, `F15`, and the
   scripts set its brightness
@@ -53,9 +53,10 @@ This project packages the setup work in this folder into a reusable toolset:
 
 Download `Dropline-Setup-<version>.exe` from the
 [latest release](https://github.com/RedHong01/StudioDisplayXdrWinController/releases/latest)
-and open it. Dropline is the short name of this controller. A window shows the
-five steps of the installation. Windows asks for permission once, for the
-automatic repair; the program is then called `Windows PowerShell`. Without the
+and open it. Do not use `Run as administrator`: the controller would then keep
+these rights until you sign out. Dropline is the short name of this controller. A
+window shows the five steps of the installation. Windows asks for permission for
+the automatic repair; the program is then called `Windows PowerShell`. Without the
 permission everything else is installed, and the panel offers to give it later.
 
 The file is not signed, so Windows may say that it protected your PC. Choose
@@ -80,8 +81,8 @@ and that account must be an administrator itself.
 Click the icon at the right end of the taskbar to open the panel, or choose
 `Studio Display` in the Start menu, which also starts the controller if it does
 not run. A right click on the desktop offers the same; Windows 11 shows it under
-`Show more options`, or at once if you hold Shift. From a folder,
-`Start-StudioDisplayManager.bat` does the same, and
+`Show more options`, or at once if you hold Shift. From the folder of the release
+ZIP, `Start-StudioDisplayManager.bat` does the same, and
 `Stop-StudioDisplayManager.bat` stops it.
 
 It speaks the language of Windows: German, English, Spanish, French, Korean,
@@ -90,18 +91,28 @@ icon with the right mouse button and open `More`.
 
 ### Removing It
 
-In Settings, open `Apps` > `Installed apps`, find Dropline, and choose
-`Uninstall`. That stops the controller and deletes its files, its settings, the
-reports of its repairs, its task, and its entries in Windows. Notifications of
-`OSDTpDetect.exe` that it has switched off come back. If a repair has
-installed the monitor driver, you are asked whether that should go, too, together
-with its certificate; without it, Windows may no longer offer 5K60. An `EDID_OVERRIDE` that you have written
-yourself with `Apply-StudioDisplayEdidOverride.ps1` stays; `-Rollback` removes it.
+In Settings, open `Apps` > `Installed apps`, find Dropline (`悬线` or `懸線` on a
+Chinese Windows), and choose `Uninstall`. That stops the controller and deletes
+its files, its settings, the reports of its repairs, its task, and its entries in
+Windows. Windows asks for permission to delete the task; if you refuse, nothing is
+removed. Notifications of `OSDTpDetect.exe` that it has switched off come back.
+Should Dropline be missing in the list, run `Uninstall-StudioDisplayTools.ps1` in
+`%LOCALAPPDATA%\StudioDisplayTools\StudioDisplayManager`.
+
+If a repair has installed the monitor driver, you are asked whether that should
+go, too, together with its certificate; without it, Windows may no longer offer
+5K60. Driver, certificate, and task exist once per PC, so other accounts lose them
+as well. If the display was unplugged during a repair, connect it again and let
+the panel finish before you remove the controller. An `EDID_OVERRIDE` that you
+have written yourself with `Apply-StudioDisplayEdidOverride.ps1` stays; run that
+script with `-Rollback -RollbackElevate` before you uninstall.
 
 ### Installing From The Scripts
 
-The release ZIP and this repository hold the same files as scripts. Extract them
-to a normal folder, open PowerShell there, and run:
+The release ZIP and this repository hold the scripts, and more than the setup
+program installs: the diagnostic scripts, the `.bat` files, the documents, and the
+tests. Commands below that begin with `.\` are meant for this folder. Extract it
+to a normal place, open PowerShell there, and run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\Install-StudioDisplayTools.ps1
@@ -205,9 +216,9 @@ monitor driver and its certificate go, too; without it, they stay.
   Chinese only.
 - `Invoke-StudioDisplayAutoRepair.ps1`
   Runs that repair for the elevated scheduled task and records the result. With
-  `-ValidateOnly` it only checks the display. It returns `0` only when 5K60 is
-  current and listed, HDR is active or you have switched it off, and the
-  brightness can be read.
+  `-ValidateOnly` it only checks the display. It returns `0` only when the XDR is
+  the only lit display, 5K60 is current and listed, HDR is active or you have
+  switched it off, and the brightness can be read.
 - `Test-StudioDisplayHotplugAutomation.ps1`
   Checks on this PC whether the controller can do its work: tray, workers,
   repair task, script files, and the display itself. It changes nothing and
@@ -339,18 +350,18 @@ intentionally limit brightness controls.
 
 On some systems, boot, hot-plug, or waking up can leave Studio Display XDR next
 to a lit built-in panel, in a low resolution, or without HDR. The controller
-notices this and brings back:
+notices this and tries to bring back:
 
 - the XDR as the only lit display, if you have chosen that
 - `5120x2880` with `60 Hz` in the mode table, so that games find it too
 - HDR
-- a readable brightness
+- a readable brightness, but only along with a repair of 5K60 or HDR
 
 If both displays are lit, the panel asks once whether only the XDR should stay lit
 or both. With only the XDR, HDR and the resolutions that games find are tied to
 it, instead of to whichever display happened to be primary while the lid was
 closed or the PC slept. A built-in panel that you light later stays lit until the
-XDR is connected again.
+XDR is connected again, the PC has slept, or a repair has run.
 
 **Automatic repair.** The tray checks the display after it starts, after the XDR
 was connected again, after the PC woke up, and after the layout changed.
@@ -366,9 +377,9 @@ Windows gives no clear answer, stops after a few tries on the same connection,
 and runs at most 8 repairs within an hour. While another external display is
 connected, it does not rebuild the connection for HDR. While both displays are
 lit, it repairs nothing by itself. If you change the resolution or switch HDR off
-yourself, it stays that way until you change it back. The simple mode that you can
-choose during a repair stays until you connect the display again or restart
-Windows. The switch in the first row of the panel turns automatic repair off.
+yourself, it stays that way until you change it back. The fallback picture that
+you can choose during a repair stays until you connect the display again or
+restart Windows. The switch in the first row of the panel turns automatic repair off.
 `docs/Integrated-Repair-Rules.md` lists the exact rules.
 
 **Repair by hand.** `Repair` in the panel or in the menu asks first and says what
@@ -376,9 +387,10 @@ will happen. If nothing is missing, it says so. Windows then asks for
 administrator rights, unless the tray already has them. A window shows the
 current step and the completed ones, and opens the log. It can be minimised or
 closed: the repair goes on, and a notice tells how it ended. It can also end the
-repair, which writes back what was changed; with a dark
-screen, hold the space bar for two seconds. The reports are in the `reports`
-folder of the installation.
+repair, which writes back what was changed; with a dark screen, hold the space bar
+for two seconds. The reports are in the `reports` folder of the installation. They
+can hold the serial number of your display and your Windows account name, so look
+through them before you show them to anybody.
 
 **If a repair does not help,** the panel says what to do next: connect the cable
 again, restart Windows, or unplug another display. You are never asked to do the
@@ -419,7 +431,8 @@ give the permission there. A task that you disabled stays disabled.
 The task runs a script from your own profile folder with administrator rights. A
 program that runs under your account could change that script and so gain these
 rights. If you do not want that, do not give the permission and start repairs by
-hand; Windows then asks for each one.
+hand; Windows then asks for each one. To take the permission back, delete the task
+`Studio Display XDR Win Controller Auto Repair` in Task Scheduler.
 
 Automatic repair uses no projection window (`DisplaySwitch.exe`, Win+P) and no
 graphics reset hotkey, so it does not take the focus from games, calls, or work.
@@ -568,7 +581,8 @@ display's own identity `APPAE3A`, see "How HDR comes back" above. The driver is
 Windows-local and does not alter the display EEPROM, firmware, or macOS
 behavior. Windows only takes a signed driver, so the repair makes a certificate
 on this PC, signs the driver with it, and has Windows trust it (`LocalMachine\My`,
-`Root` and `TrustedPublisher`). It leaves the PC with the driver. If Windows still
+`Root` and `TrustedPublisher`). When you remove the controller, you are asked
+whether both should go. If Windows still
 rejects the driver, the package and the log are under
 `drivers\StudioDisplayXdrBootCampStyleMonitor\`.
 
@@ -619,8 +633,8 @@ excluded from version control and the release bundle.
 ## Privacy and Scope
 
 - This repository does not ship Apple Boot Camp binaries.
-- The project only includes PowerShell automation, small helper launchers, a small
-  setup program whose source is here, and three open typefaces.
+- The program is PowerShell automation, small helper launchers, a small setup
+  program whose source is here, and three open typefaces.
 - Machine-specific items such as local logs, generated backups, and the
   current user's SID are not meant to be committed.
 
