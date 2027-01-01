@@ -1,9 +1,14 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="design/portfolio/export/github/readme-dark.svg">
+  <img src="design/portfolio/export/github/readme-light.svg" alt="Dropline, a free, open-source tray app for Windows 11 and the Apple Studio Display XDR. HDR not back? A repair starts by itself.">
+</picture>
+
 # Studio Display XDR Win Controller
 
 Open-source PowerShell utilities for using Apple Studio Display and Studio
 Display XDR on Windows PCs. The repository folder may still be named
 `StudioDIsplayWithWindows` for compatibility with existing local installs, but
-the public app name is `Studio Display XDR Win Controller`.
+the public app name is `Studio Display XDR Win Controller`, in short Dropline.
 
 So far it has been tested on one computer, with a Studio Display XDR. Studio
 Display and Studio Display XDR are Apple products. This tool is not affiliated
