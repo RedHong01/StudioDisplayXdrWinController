@@ -122,6 +122,7 @@ function Get-SetupModel {
             $m.title, $m.desc = $setupWords.done.$(
                 if ($removes) { if ($s.Left.Count) { "left" } elseif ($s.HasDriver -and -not $s.Driver) { "kept" } else { "remove" } }
                 elseif ($s.NotRunning) { "notRunning" } elseif ($s.OtherAccount) { "otherAccount" } elseif ($s.NoTask) { "noTask" } else { "install" })
+            $m.act = [int]$s.NotRunning # Only what has another number is read out again.
             $m.second = @{ label = $btn.close; do = "win:close" }
             if (-not $removes) { $m.primary = @{ label = $btn.open; do = "setup:open"; wait = $s.Opens }; $m.links = @(, $log) }
             elseif ($s.Left.Count) { $m.primary = @{ label = $btn.again; do = "setup:go" } } # for a permission that was refused by mistake
@@ -182,9 +183,14 @@ function Start-Setup {
 function Request-SetupShow {
     param([string]$Show)
 
-    Write-StudioDisplayPanelRequest -Root $installRoot -Show $Show
+    $sheet = $studioDisplayRepairView.Parts.Sheet
+    $from = $sheet.PointToScreen([Windows.Point]::new(0, 0))
+    $to = $sheet.PointToScreen([Windows.Point]::new($sheet.ActualWidth, $sheet.ActualHeight))
+    Write-StudioDisplayPanelRequest -Root $installRoot -Show $Show -Beside $from.X, $from.Y, $to.X, $to.Y
     $setup.Opens = $Show -eq "panel"
     $setup.Waits = [Diagnostics.Stopwatch]::StartNew()
+    # The second half of a double click would bring this window back before the panel, which closes then.
+    if ($setup.Opens) { [StudioDisplayLook.Native]::Raises($studioDisplayRepairView.Window, $false) }
     $clock.Start()
 }
 
@@ -194,9 +200,12 @@ function Step-SetupRequest {
         $clock.Stop()
         $setup.Waits = $null
         if ($setup.Opens -and $taken) { Close-Setup; return }
-        if ($setup.Opens) { $setup.Opens = $false; $setup.NotRunning = $true }
+        # It may have ended meanwhile, or this PC is slow.
+        if (-not $taken) { $setup.NotRunning = -not (Test-StudioDisplayMutexHeld -Name "StudioDisplayManager") }
+        if ($setup.Opens) { $setup.Opens = $false; [StudioDisplayLook.Native]::Raises($studioDisplayRepairView.Window, $true) }
         Complete-Setup
     }
+    elseif ($setup.Opens) { Grant-StudioDisplayForeground -ProcessId -1 } # Every click takes that permission away again.
     Update-SetupWindow
 }
 
@@ -285,6 +294,8 @@ function Invoke-Setup {
 }
 
 function Close-Setup {
+    $clock.Stop()
+    $setup.Waits = $null
     Close-StudioDisplayWindows
     [Windows.Threading.Dispatcher]::CurrentDispatcher.InvokeShutdown()
 }

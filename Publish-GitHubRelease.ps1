@@ -73,7 +73,7 @@ Open-source PowerShell utilities for Apple Studio Display XDR on Windows 11, ver
 
 Download ``Dropline-Setup-$version.exe`` and open it. Windows asks for permission for the automatic repair, and once more if an old version runs with administrator rights; the program is then called ``Windows PowerShell``. The file is not signed, so Windows may say that it protected your PC: choose ``More info``, then ``Run anyway``. While Smart App Control is on, Windows makes no exception and the file cannot be opened.
 
-In the Start menu it is called ``Studio Display``. To remove it, find ``Dropline`` under ``Installed apps`` in the settings of Windows.
+In the Start menu it is called ``Studio Display``. To remove it, find ``Dropline`` (on a Chinese Windows its Chinese name) under ``Installed apps`` in the settings of Windows.
 
 ``$ProjectName-v$version.zip`` holds the scripts and the diagnostic tools, with ``README.md`` and ``CHANGELOG.md``.
 

@@ -32,6 +32,7 @@ function Write-StudioDisplayPanelRequest { param([string]$Root) [IO.File]::Write
 function Test-StudioDisplayPanelRequest { param([string]$Root) [bool]$test.Request }
 function Read-StudioDisplayPanelRequest { param([string]$Root) $asked = "$($test.Request)"; $test.Request = ""; $asked }
 function Test-StudioDisplayTrayIconOut { param($NotifyIcon) [bool]$test.Out }
+function Test-StudioDisplaySetupOpen { [bool]$test.SetupOpen }
 function New-StudioDisplayTrayIcon { param([string]$Key, [switch]$Dark, [int]$Size, [int]$Percent) $test.Icon = "$Key$(if ($Dark) { ' dark' })"; $test.IconPercent = $Percent; $test.Drawn++; [System.Drawing.Icon][System.Drawing.SystemIcons]::Application.Clone() }
 function Get-StudioDisplayTrayIconSize { 24 }
 function Get-StudioDisplayTrayIconRect { param($NotifyIcon) New-Object System.Drawing.Rectangle 5000, 5000, 24, 24 }
@@ -90,7 +91,9 @@ function Clear-StudioDisplayWindows { $test.Views.Add("windows cleared") }
 $guide = @'
 function Test-StudioDisplayGuideShown { [bool]$test.Shown.Guide }
 function Get-StudioDisplayGuideTime { $test.Guide.Time }
-function Show-StudioDisplayGuide { param([hashtable]$Model, $Near, [scriptblock]$Look) $test.Models.Guide = $Model; $test.Guide.Look = $Look; $test.Shown.Guide = $test.Guide.Points; $test.Views.Add("show Guide at $($Near.X)"); $test.Guide.Points }
+function Show-StudioDisplayGuide { param([hashtable]$Model, [scriptblock]$Near, [scriptblock]$Look) $test.Models.Guide = $Model; $test.Guide.Look = $Look; $test.Shown.Guide = $test.Guide.Points; $test.Views.Add("show Guide at $((& $Near).X)"); $test.Guide.Points }
+function Update-StudioDisplayGuide { param([string]$Icon) $test.Guide.Icon = $Icon }
+function Test-StudioDisplayGuideRoom { param($Near, [System.Drawing.Rectangle]$Beside) $test.Guide.Beside = "$($Near.X) $Beside"; $test.Guide.Room }
 function Hide-StudioDisplayGuide { param([switch]$Now) $test.Shown.Guide = $false; $test.Views.Add("hide Guide") }
 '@
 $views = foreach ($view in "Panel", "Menu", "Hint", "RepairWindow") {
@@ -254,16 +257,16 @@ function Invoke-TestDriver {
 
     # --- the memory
     $script:nextMemoryAt = 0
-    $gone = foreach ($open in "panel", "menu", "win", "") {
+    $gone = foreach ($open in "panel", "menu", "win", "guide", "") {
         $test.Views.Clear()
-        if ($open) { $ui[$open] = 1 }
+        if ($open -eq "guide") { $test.Shown.Guide = $true } elseif ($open) { $ui[$open] = 1 }
         Update-TrayMemory
         $test.Views.Count
-        if ($open) { $ui[$open] = 0 }
+        if ($open -eq "guide") { $test.Shown.Guide = $false } elseif ($open) { $ui[$open] = 0 }
     }
     $script:nextMemoryAt = $uptime.Elapsed.TotalSeconds - 1
     foreach ($time in 1..3) { Update-TrayMemory }
-    Assert-Tray "Windows gets the memory back once, twenty seconds after the last window has closed" "0 0 0 0 True | memory given back" "$gone $($script:nextMemoryAt -gt 1e9) | $($test.Views -join ', ')"
+    Assert-Tray "Windows gets the memory back once, twenty seconds after the last window has closed" "0 0 0 0 0 True | memory given back" "$gone $($script:nextMemoryAt -gt 1e9) | $($test.Views -join ', ')"
 
     # --- a window that cannot be made
     $script:viewStep = 1
@@ -662,9 +665,72 @@ function Invoke-TestDriver {
     Assert-Tray "The setup program asks for the guide, and while that is there, the panel comes at once and takes its place" "False show Guide at 5000 False | show Guide at 5000, hide Guide False True" "$asked | $(& $guided) $($ui.panel)"
     $told = foreach ($out in $false, $true) { Set-Display; $test.Out = $out; $test.Request = "guide"; $null = Receive-TrayRequest; $test.Models.Guide.text; $test.Shown.Guide = $false }
     $test.Out = $false
-    Assert-Tray "It says whether the icon is behind the ^ or on the taskbar" "点 ^ 就能看到这个图标。点图标打开面板，也可以把它拖到任务栏上。 | 点这个图标打开面板，点右键有更多。" ($told -join " | ")
+    Assert-Tray "It says whether the icon is behind the ^ or on the taskbar" "点 ^ 就能看到这个图标。点图标打开面板，也可以把它拖到任务栏上。 | 点任务栏上的这个图标打开面板，点右键有更多。" ($told -join " | ")
+    # At a first start the tray has shown it already when the setup program asks for it.
+    Set-Display -Settings @{ FirstNoteSent = $false }
+    $shows = "$($test.Shown.Guide)"
+    $test.Request = "guide"
+    $null = Receive-TrayRequest
+    $test.Shown.Guide = $false # the user has closed it
+    Update-TrayInterface
+    Assert-Tray "Asked for while it is there, it does not come back when the user has closed it" "True False" "$shows $($test.Shown.Guide)"
+    Set-Display
+    $automation.RoundStartedAt = Get-Date # It has just been plugged in, and nothing has been read since.
+    $automation.DisplayAt = (Get-Date).AddMinutes(-1)
+    $test.Request = "guide"
+    $null = Receive-TrayRequest
+    $waits = "$($script:state.busy) $($test.Shown.Guide)"
+    Set-Display
+    $test.Shown.Guide = $true
+    Update-TrayInterface
+    Assert-Tray "It does not wait for the end of a check, and its icon changes with that in the taskbar" "check True | ok" "$waits | $($test.Guide.Icon)"
+    $test.Shown.Guide = $false
     $waits = foreach ($open in "panel:open", "win:open") { Set-Display; Send-Do $open; $test.Views.Clear(); $test.Request = "guide"; $null = Receive-TrayRequest; & $guided; Send-Do "esc"; & $guided }
-    Assert-Tray "Whoever has opened the panel needs no guide. Behind the repair window it waits" " False,  False,  True, show Guide at 5000 False" ($waits -join ", ")
+    Assert-Tray "Behind the panel and the repair window it waits" " True, show Guide at 5000 False,  True, show Guide at 5000 False" ($waits -join ", ")
+    $returns = foreach ($case in @(2, "setup"), @(9, "setup"), @(2, "icon")) {
+        Set-Display
+        $test.Request = "guide"
+        $null = Receive-TrayRequest
+        $test.Guide.Time = $case[0]
+        if ($case[1] -eq "icon") { Invoke-TrayIconClick -Button Left } else { $test.Request = "panel"; $null = Receive-TrayRequest }
+        $opened = "$($ui.panel) $($test.Shown.Guide)"
+        Send-Do "esc"
+        "$opened $($test.Shown.Guide)"
+    }
+    $test.Guide.Time = 9
+    Assert-Tray "If the panel was opened in the setup window before the guide could be read, the guide comes back after the panel, but not for whoever has found the icon" "True False True, True False False, True False False" ($returns -join ", ")
+    $test.SetupOpen = $true
+    $beside = foreach ($room in $true, $false) {
+        Set-Display
+        $test.Guide.Room = $room
+        $test.Request = "guide 10 20 690 604"
+        $null = Receive-TrayRequest
+        "$($test.Shown.Guide)"
+    }
+    $test.SetupOpen = $false
+    Update-TrayInterface
+    Assert-Tray "On a small screen it waits until the setup window has gone, whose buttons it would cover" "True False | True | 5000 {X=10,Y=20,Width=680,Height=584}" "$beside | $($test.Shown.Guide) | $($test.Guide.Beside)"
+    Set-Display
+    $automation.Covered = $true
+    $test.Request = "guide"
+    $null = Receive-TrayRequest
+    $locked = "$($test.Shown.Guide)"
+    $automation.Covered = $false
+    Update-TrayInterface
+    Assert-Tray "While the PC is locked, it waits" "False True" "$locked $($test.Shown.Guide)"
+    Set-Display -Settings @{ FirstNoteSent = $false }
+    $shown = Get-Settings FirstNoteSent
+    $ui.win = 1
+    Set-StudioDisplayAutomationSetting -Change @{ FirstNoteSent = $false }
+    $test.Shown.Guide = $false
+    Update-TrayInterface
+    $waits = "$(Get-Settings FirstNoteSent) $($test.Shown.Guide)"
+    $ui.win = 0
+    Update-TrayInterface
+    Assert-Tray "That an account has seen it is written down when it has, and not when it only waits" "FirstNoteSent=True | FirstNoteSent=False False | FirstNoteSent=True True" "$shown | $waits | $(Get-Settings FirstNoteSent) $($test.Shown.Guide)"
+    $delays = foreach ($request in "", "guide") { $test.Request = $request; Get-TrayViewDelay }
+    $test.Request = ""
+    Assert-Tray "When somebody waits for the windows, they are built at once" "2000 300" "$delays"
     $again = foreach ($time in 2, 9) {
         Set-Display
         $test.Shown.Guide = $true
@@ -677,12 +743,22 @@ function Invoke-TestDriver {
         $test.Shown.Guide = $false
     }
     Assert-Tray "Taken away before it could be read, it comes back" "hide Guide, show Guide at 5000 False | hide Guide False" ($again -join " | ")
+    $said = foreach ($out in $false, $true) {
+        Set-Display
+        $test.Guide.Points = $false
+        $test.Out = $out
+        $test.Request = "guide"
+        $null = Receive-TrayRequest
+        "$($test.Notices -join ' ')."
+    }
+    $test.Out = $false
     Set-Display
-    $test.Guide.Points = $false
-    $test.Request = "guide"
-    $null = Receive-TrayRequest
+    $script:guideWanted = $true
+    $automation.Notice = "Healthy"
+    Update-TrayInterface
+    $said += "$($test.Notices -join ' ')."
     $test.Guide.Points = $true
-    Assert-Tray "Where it has nothing to point at, a notice says where the icon is" "first" ($test.Notices -join " ")
+    Assert-Tray "Where it has nothing to point at, a notice says where the icon is, unless the user has dragged it out or another notice has just come" "first. . done." "$said"
     Set-Display
     $script:viewsReady = $false
     $test.Request = "guide"

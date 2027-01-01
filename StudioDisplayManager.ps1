@@ -287,31 +287,44 @@ function Update-TrayInterface {
 
 # Shows once where the icon is: after an installation, and when this account starts the tray for the first time. The windows that the
 # user has opened, a question of Windows and a repair come first. If one of them takes the guide away before anybody can have read
-# it, it comes back afterwards.
+# it, it comes back afterwards, also after the panel that the user has opened in the setup window.
 function Update-TrayGuide {
     param([hashtable]$State)
 
-    $found = $ui.panel -or $ui.menu # Whoever opens them knows where the icon is.
-    $busy = $found -or $ui.win -or $ui.uac -or $State.run -or $State.busy -in "boot", "check", "restart"
+    $busy = $ui.panel -or $ui.menu -or ($ui.win -and -not (Test-StudioDisplayRepairWindowAside)) -or $ui.uac -or $State.run -or $State.busy -eq "restart"
     if (Test-StudioDisplayGuideShown) {
-        if (-not $busy) { return }
+        $script:guideWanted = $false # At a first start, the setup program asks for it once more.
+        if (-not $busy) { Update-StudioDisplayGuide -Icon (Get-StudioDisplayPanelIconKey $State); return }
         Hide-StudioDisplayGuide -Now
-        $script:guideWanted = -not $found -and (Get-StudioDisplayGuideTime) -lt 5
+        $script:guideWanted = (Get-StudioDisplayGuideTime) -lt 5
     }
-    elseif ($found) { $script:guideWanted = $false }
-    elseif ($script:guideWanted -and -not $busy) {
-        $script:guideWanted = $false
-        $model = Get-StudioDisplayPanelGuideModel -State $State -Out (Test-StudioDisplayTrayIconOut -NotifyIcon $notifyIcon)
-        $shown = Show-StudioDisplayGuide -Model $model -Near (Get-StudioDisplayTrayIconRect -NotifyIcon $notifyIcon) -Look { [void](Receive-TrayRequest) }
-        if (-not $shown) { Send-TrayNotice -Key "first" -State $State } # The taskbar is not below, so there is nothing to point at.
+    elseif ($script:guideWanted -and -not $busy -and -not $script:facts.Covered) {
+        # The setup window must keep its buttons. On a small screen the guide waits until that window has gone.
+        if ($script:guideBeside -and (Test-StudioDisplaySetupOpen) -and -not (Test-StudioDisplayGuideRoom -Near (Get-StudioDisplayTrayIconRect -NotifyIcon $notifyIcon) -Beside $script:guideBeside)) { return }
+        Complete-TrayGuide
+        $out = Test-StudioDisplayTrayIconOut -NotifyIcon $notifyIcon
+        $shown = Show-StudioDisplayGuide -Model (Get-StudioDisplayPanelGuideModel -State $State -Out $out) -Near { Get-StudioDisplayTrayIconRect -NotifyIcon $notifyIcon } -Look { [void](Receive-TrayRequest) }
+        # The taskbar is not below, so there is nothing to point at. Whoever has dragged the icon out knows where it is, and the notice
+        # of a repair is worth more: another one would take its place.
+        if (-not $shown -and -not $out -and -not $script:noticeSent) { Send-TrayNotice -Key "first" -State $State }
     }
+}
+
+# The guide has been shown, or the user has found the icon without it.
+function Complete-TrayGuide {
+    $script:guideWanted = $false
+    if (-not $automation.Settings.FirstNoteSent) { Set-StudioDisplayAutomationSetting -Change @{ FirstNoteSent = $true } }
 }
 
 # Another start of the program asks for the panel, and the setup program for the guide. Returns whether the panel has opened.
 function Receive-TrayRequest {
     if (-not $script:viewsReady) { return $false }
-    $asked = Read-StudioDisplayPanelRequest -Root $installRoot
-    if ($asked -eq "guide") { $script:guideWanted = $true; Update-TrayInterface }
+    $asked, $edges = (Read-StudioDisplayPanelRequest -Root $installRoot) -split " "
+    if ($asked -eq "guide") {
+        $script:guideWanted = $true
+        $script:guideBeside = if ($edges.Count -eq 4) { [System.Drawing.Rectangle]::FromLTRB($edges[0], $edges[1], $edges[2], $edges[3]) }
+        Update-TrayInterface
+    }
     if ($asked -ne "panel") { return $false }
     Invoke-TrayAction -Do "start"
     $true
@@ -354,10 +367,7 @@ function Send-TrayNotices {
             $script:After = ""
         }
     )
-    if (-not $automation.Settings.FirstNoteSent -and $script:viewsReady) {
-        Set-StudioDisplayAutomationSetting -Change @{ FirstNoteSent = $true }
-        $script:guideWanted = $true
-    }
+    if (-not $automation.Settings.FirstNoteSent -and $script:viewsReady) { $script:guideWanted = $true }
     $script:stuckTold = $State.stuck
     $script:noticeSent = $false
     foreach ($key in $keys) {
@@ -473,6 +483,8 @@ function Invoke-TrayIconClick {
     $script:awayAt = -1.0 # for the next click it does not count any more
     if ($closed -and "$Button" -eq $script:awayFrom) { return }
     if ($script:undrawnAt -and $uptime.Elapsed.TotalSeconds - $script:undrawnAt -lt 30) { return } # It is just being started again.
+    if (Test-StudioDisplayGuideShown) { Hide-StudioDisplayGuide -Now }
+    Complete-TrayGuide # The user has found the icon.
     if ($script:viewProblem) { Show-TrayProblem -Text $viewText -Reason $script:viewProblem; return }
     $place = Get-StudioDisplayTrayIconRect -NotifyIcon $notifyIcon
     # Windows sends the keys as clicks. Then the pointer is somewhere else.
@@ -557,6 +569,9 @@ function Get-TrayLanguage {
     Resolve-StudioDisplayPanelLanguage -Setting $automation.Settings.Language -Preferred @(Get-StudioDisplayWindowsLanguage)
 }
 
+# The first look at the display comes first, unless the user waits: for a tray that was stuck, or for one that has just been installed.
+function Get-TrayViewDelay { if ($script:After -or (Test-StudioDisplayPanelRequest -Root $installRoot)) { 300 } else { 2000 } }
+
 # The windows take two seconds to build, most of it to draw them for the first time. So that nobody waits for it, it happens
 # once, before anybody opens them, and one part at a time: the tray goes on with its work in between.
 function Step-TrayViews {
@@ -587,7 +602,7 @@ function Step-TrayViews {
     }
     if ($script:viewStep -le 6) { $viewTimer.Start(); return }
     $script:viewsReady = $true
-    Update-TrayInterface # The icon may have been clicked already.
+    if (-not (Receive-TrayRequest)) { Update-TrayInterface } # The icon may have been clicked already, or the setup program waits.
 }
 
 # Some time after the last window has closed, Windows gets the memory back that they have used, two thirds of all that the
@@ -653,6 +668,7 @@ $state = $null                      # what is shown now, and the facts that it c
 $facts = $null
 $viewsReady = $windowAsked = $leaveNow = $stuckTold = $byKeyboard = $noticeSent = $false
 $guideWanted = $false               # the guide to the icon has still to be shown
+$guideBeside = $null                # where the setup window is that has asked for it
 $iconShown = $sounding = $lastAutomationError = $levelsShown = ""
 $viewStep = 0
 $viewProblem = ""
@@ -776,8 +792,7 @@ try {
         Step-TrayWatch
     })
     $viewTimer = New-Object System.Windows.Forms.Timer
-    # The first look at the display comes first, unless the user waits: for a tray that was stuck, or for one that has just been installed.
-    $viewTimer.Interval = if ($After -or (Test-StudioDisplayPanelRequest -Root $installRoot)) { 300 } else { 2000 }
+    $viewTimer.Interval = Get-TrayViewDelay
     $viewTimer.add_Tick({ Step-TrayViews })
     $viewTimer.Start()
     $timer.Start()

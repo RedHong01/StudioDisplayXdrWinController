@@ -331,6 +331,9 @@ namespace StudioDisplayLook {
         public static Edges Where(Window window) { Edges edges; GetWindowRect(Handle(window), out edges); return edges; }
         public static void AddStyle(Window window, long style) { IntPtr h = Handle(window); SetLong(h, -20, new IntPtr(GetLong(h, -20).ToInt64() | style)); }
         public static void ToFront(Window window) { SetForegroundWindow(Handle(window)); }
+        // Whether a click brings the window to the front. Its buttons work all the same.
+        public static void Raises(Window window, bool raises) { HwndSource source = HwndSource.FromHwnd(Handle(window)); source.RemoveHook(Behind); if (!raises) source.AddHook(Behind); }
+        static IntPtr Behind(IntPtr h, int message, IntPtr w, IntPtr l, ref bool handled) { if (message != 0x21) return IntPtr.Zero; handled = true; return new IntPtr(3); } // MA_NOACTIVATE
         // The screens with their places and scales. Windows says that they have changed for lesser reasons, too.
         delegate bool Found(IntPtr monitor, IntPtr dc, ref Edges edges, IntPtr data); public static string Known;
         [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, Found found, IntPtr data);

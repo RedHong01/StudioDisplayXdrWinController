@@ -1814,7 +1814,7 @@ function Get-StudioDisplayPanelGuideModel {
 
     $words = Get-PanelWords $State
     $title, $text = $words.guide.$(if ($Out) { "out" } else { "in" })
-    @{ title = $title; text = $text; act = $words.guide.ok; icon = Get-StudioDisplayPanelIconKey $State; say = "$title$($words.join)$text"; lang = $State.lang }
+    @{ title = $title; text = $text; act = $words.guide.ok; icon = Get-StudioDisplayPanelIconKey $State; say = Get-PanelTold $words $title $text; lang = $State.lang }
 }
 
 # Windows allows 63 characters.

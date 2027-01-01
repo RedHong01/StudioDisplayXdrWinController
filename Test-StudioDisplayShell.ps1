@@ -604,19 +604,27 @@ $timer.Start()
     $asked = $granted.Count
     Write-StudioDisplayPanelRequest -Root $root -Show guide
     $answers = "$(Read-StudioDisplayPanelRequest -Root $root), $($granted.Count - $asked)"
-    foreach ($show in "guide", "panel") { Write-StudioDisplayPanelRequest -Root $root -Show $show }
-    Assert-That "the guide can be asked for, too; it needs no focus, and the panel comes before it" ("$answers, $(Read-StudioDisplayPanelRequest -Root $root)" -ceq "guide, 0, panel") $answers
-    $granted.Clear(); $granted.Add("-1 False")
+    Write-StudioDisplayPanelRequest -Root $root -Show guide -Beside -10, 20, 690, 604
+    $answers += ", $(Read-StudioDisplayPanelRequest -Root $root)"
+    foreach ($show in "guide", "panel") { Write-StudioDisplayPanelRequest -Root $root -Show $show -Beside 1, 2, 3, 4 }
+    $answers += ", $(Read-StudioDisplayPanelRequest -Root $root)"
+    Assert-That "the guide can be asked for, too, and hears what it must not cover; it needs no focus, and the panel comes before it" ($answers -ceq "guide, 0, guide -10 20 690 604, panel") $answers
+    $open = "$(Test-StudioDisplaySetupOpen -Name "StudioDisplaySetupTest$PID")"
+    $window = New-Object Threading.Mutex $false, "StudioDisplaySetupTest$PID" # as the setup window makes it, without owning it
+    $open += " $(Test-StudioDisplaySetupOpen -Name "StudioDisplaySetupTest$PID")"
+    $window.Dispose()
+    Assert-That "whether the setup window is there can be seen from outside" ("$open $(Test-StudioDisplaySetupOpen -Name "StudioDisplaySetupTest$PID")" -eq "False True False") $open
+    $granted.RemoveRange(1, $granted.Count - 1)
     Set-Content -LiteralPath (Join-Path $root "StudioDisplayManager.pid") -Value $PID
     Write-StudioDisplayPanelRequest -Root $root
     Assert-That "before the request is there, the tray may take the focus, or any program while the tray is starting" (($granted -join "; ") -eq "-1 False; $PID False") ($granted -join "; ")
-    $answers = foreach ($age in 20, 45, -45, -2) {
-        Write-StudioDisplayStateFile -Path $request -State @{ Version = 1; UpdatedAt = (Get-Date).AddSeconds(-$age).ToString("o") }
+    $answers = foreach ($case in @(20), @(45), @(-45), @(-2), @(100, "guide"), @(140, "guide")) {
+        Write-StudioDisplayStateFile -Path $request -State @{ Version = 1; UpdatedAt = (Get-Date).AddSeconds(-$case[0]).ToString("o"); Show = $case[1] }
         "$(Read-StudioDisplayPanelRequest -Root $root) $([IO.File]::Exists($request))"
     }
     [IO.File]::WriteAllText($request, "{ damaged")
     $answers += "$(Read-StudioDisplayPanelRequest -Root $root) $([IO.File]::Exists($request))"
-    Assert-That "a request that is older than 30 seconds, from the future or damaged is removed" (($answers -join "; ") -ceq "panel False;  False;  False; panel False;  False") ($answers -join "; ")
+    Assert-That "a request for the panel that is older than 30 seconds, one for the guide after two minutes, one from the future and a damaged one are removed" (($answers -join "; ") -ceq "panel False;  False;  False; panel False; guide False;  False;  False") ($answers -join "; ")
     Write-StudioDisplayPanelRequest -Root $root
     $lock = New-Object IO.FileStream $request, "Open", "Read", "ReadWrite"
     $locked = Read-StudioDisplayPanelRequest -Root $root

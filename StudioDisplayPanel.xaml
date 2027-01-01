@@ -163,19 +163,19 @@
         <Border x:Name="Sheet" Margin="60,60,60,0" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Rule}" BorderThickness="1">
           <Grid>
             <TextBlock x:Name="Say" Opacity="0" IsHitTestVisible="False" Width="1" Height="1" HorizontalAlignment="Left" VerticalAlignment="Top" AutomationProperties.LiveSetting="Polite"/>
-            <Image x:Name="Icon" Width="24" Height="24" Margin="0,12,21,0" HorizontalAlignment="Right" VerticalAlignment="Top" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
-            <StackPanel Margin="52,11,21,42">
+            <Canvas x:Name="Icon" Width="24" Height="24" Margin="0,12,21,0" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False"/>
+            <StackPanel x:Name="Body" Margin="52,11,21,42">
               <TextBlock x:Name="Title" Style="{DynamicResource Text.Title}" TextWrapping="Wrap" HorizontalAlignment="Left" Margin="0,0,38,3"/>
               <TextBlock x:Name="Text" Style="{DynamicResource Text.Body}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
               <Grid x:Name="Acts" HorizontalAlignment="Left" Margin="0,12,0,0"/>
             </StackPanel>
           </Grid>
         </Border>
-        <Border x:Name="Leg" Width="29" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Rule}" BorderThickness="1,0,1,1"/>
-        <Rectangle x:Name="Down" Width="3" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource Strong}" IsHitTestVisible="False"/>
-        <Rectangle x:Name="Across" Height="3" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource Strong}" IsHitTestVisible="False"/>
-        <Rectangle x:Name="Drop" Width="3" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource Strong}" IsHitTestVisible="False"/>
-        <Rectangle x:Name="Square" Width="15" Height="15" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource Strong}" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False"/>
+        <Border x:Name="Leg" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Rule}" BorderThickness="1,0,1,1"/>
+        <Rectangle x:Name="Down" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource Strong}" IsHitTestVisible="False"/>
+        <Rectangle x:Name="Across" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource Strong}" IsHitTestVisible="False"/>
+        <Rectangle x:Name="Drop" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource Strong}" IsHitTestVisible="False"/>
+        <Rectangle x:Name="Square" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource Strong}" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False"/>
       </Grid>
     </Grid>
   </DataTemplate>

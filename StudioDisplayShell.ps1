@@ -499,6 +499,9 @@ function Get-StudioDisplayTrayIconShapes {
     }
 }
 
+# The corners of the cross, left and top in turn, in a square of 8.
+$studioDisplayIconCross = 0, 1.7, 1.7, 0, 4, 2.3, 6.3, 0, 8, 1.7, 5.7, 4, 8, 6.3, 6.3, 8, 4, 5.7, 1.7, 8, 0, 6.3, 2.3, 4
+
 # Draws a tray icon. -Dark is for a dark taskbar. The caller disposes the icon, which also frees its handle.
 function New-StudioDisplayTrayIcon {
     param(
@@ -519,7 +522,7 @@ function New-StudioDisplayTrayIcon {
             $color, $left, $top, $width, $height = $shape
             $brush = New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($colors[$color]))
             if ($color -eq "cross") {
-                $corners = 0, 1.7, 1.7, 0, 4, 2.3, 6.3, 0, 8, 1.7, 5.7, 4, 8, 6.3, 6.3, 8, 4, 5.7, 1.7, 8, 0, 6.3, 2.3, 4
+                $corners = $studioDisplayIconCross
                 $points = for ($i = 0; $i -lt $corners.Count; $i += 2) {
                     New-Object System.Drawing.PointF ($left + $corners[$i] * $width / 8), ($top + $corners[$i + 1] * $width / 8)
                 }
@@ -945,14 +948,15 @@ function Remove-StudioDisplayUninstallEntry {
 function Grant-StudioDisplayForeground {
     param([Parameter(Mandatory = $true)][int]$ProcessId)
 
-    Add-Type -Namespace StudioDisplay -Name Foreground -MemberDefinition '[DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int process);'
+    if (-not ("StudioDisplay.Foreground" -as [type])) { Add-Type -Namespace StudioDisplay -Name Foreground -MemberDefinition '[DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int process);' }
     [void][StudioDisplay.Foreground]::AllowSetForegroundWindow($ProcessId)
 }
 
 # Asks the running tray for its panel, or for the guide that shows where its icon is; it looks for this file once a second. It is
 # a file and not an event, because a program with normal rights cannot set an event of a tray with administrator rights.
+# Beside is a window that the guide must not cover: its left, top, right and lower edge in pixels.
 function Write-StudioDisplayPanelRequest {
-    param([Parameter(Mandatory = $true)][string]$Root, [ValidateSet("panel", "guide")][string]$Show = "panel")
+    param([Parameter(Mandatory = $true)][string]$Root, [ValidateSet("panel", "guide")][string]$Show = "panel", [int[]]$Beside)
 
     # This comes before the file. The panel would open without the keyboard focus otherwise, and a click beside it would not
     # close it. A tray that has just started may not have written its pid file yet.
@@ -961,7 +965,7 @@ function Write-StudioDisplayPanelRequest {
         Grant-StudioDisplayForeground -ProcessId $(if ($tray) { $tray.Id } else { -1 })
     }
     Write-StudioDisplayStateFile -Path (Join-Path $Root "StudioDisplayPanelRequest.json") -State ([ordered]@{
-        Version = 1; UpdatedAt = (Get-Date).ToString("o"); Show = $Show
+        Version = 1; UpdatedAt = (Get-Date).ToString("o"); Show = $Show; Beside = @($Beside)
     })
 }
 
@@ -973,7 +977,9 @@ function Test-StudioDisplayPanelRequest {
     [IO.File]::Exists((Join-Path $Root "StudioDisplayPanelRequest.json"))
 }
 
-# Returns once for every request what it asks for, panel or guide, unless it is older than 30 seconds: nobody waits for that any more.
+# Returns once for every request what it asks for: panel, or guide and after it left, top, right and lower edge of the window beside it.
+# After 30 seconds nobody waits for the panel any more. The guide is still welcome after two minutes, which a tray can need for its
+# first start on a slow PC.
 function Read-StudioDisplayPanelRequest {
     param([Parameter(Mandatory = $true)][string]$Root)
 
@@ -983,6 +989,17 @@ function Read-StudioDisplayPanelRequest {
     $time = Get-StudioDisplayStateTime -State $request
     try { [IO.File]::Delete($path) }
     catch { return "" } # Another program holds it for a moment. It counts when it can be deleted, so that it counts once.
-    if ([Math]::Abs(((Get-Date) - $time).TotalSeconds) -gt 30) { return "" } # The clock can have been set back.
-    if ($request.Show -eq "guide") { "guide" } else { "panel" }
+    $show = if ($request.Show -eq "guide") { "guide" } else { "panel" }
+    if ([Math]::Abs(((Get-Date) - $time).TotalSeconds) -gt $(if ($show -eq "guide") { 120 } else { 30 })) { return "" } # The clock can have been set back.
+    if ($show -eq "guide" -and @($request.Beside).Count -eq 4) { "guide $($request.Beside)" } else { $show }
+}
+
+# Returns whether the window of the setup program is there.
+function Test-StudioDisplaySetupOpen {
+    param([string]$Name = "StudioDisplaySetupWindow")
+
+    $mutex = $null
+    if (-not [Threading.Mutex]::TryOpenExisting($Name, [ref]$mutex)) { return $false }
+    $mutex.Dispose()
+    $true
 }

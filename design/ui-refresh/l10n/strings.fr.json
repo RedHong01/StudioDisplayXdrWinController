@@ -141,7 +141,7 @@
     },
     "guide": {
       "in": ["L’app se trouve ici", "Cliquez sur ^ pour voir cette icône. Elle ouvre le panneau, et vous pouvez la faire glisser sur la barre des tâches."],
-      "out": ["L’app se trouve ici", "Cliquez sur cette icône pour ouvrir le panneau, ou faites un clic droit pour le menu."],
+      "out": ["L’app se trouve ici", "Cliquez sur cette icône de la barre des tâches pour ouvrir le panneau, ou faites un clic droit pour le menu."],
       "ok": "Compris"
     },
     "body": {
@@ -410,7 +410,7 @@
       "multi": ["Débranchez l’autre écran externe", "Un autre écran externe est branché. La réparation est impossible ainsi."],
       "stuck": ["La réparation est bloquée", "Rien n’avance depuis un moment. Cliquez ici pour l’arrêter."],
       "auto": ["Réparation automatique en cours", "L’écran externe devient noir plusieurs fois. Laissez le câble branché. Ce n’est pas le moment ? Cliquez ici pour arrêter."],
-      "first": ["L’app Studio Display est installée", "L’icône se trouve derrière le ^, à droite de la barre des tâches. Vous pouvez la faire glisser sur la barre."],
+      "first": ["L’app Studio Display est installée", "L’icône se trouve derrière le ^ de la barre des tâches. Vous pouvez la faire glisser sur la barre."],
       "hung": ["L’app s’était bloquée et a redémarré", "Vos réglages n’ont pas changé. Cliquez ici pour voir l’état actuel."],
       "restarted": ["L’app s’était arrêtée et fonctionne à nouveau", "Vos réglages n’ont pas changé. Cliquez ici pour voir l’état actuel."],
       "soft": ["Image de secours en place", "2560 × 1440 jusqu’à ce que vous rebranchiez le câble ou démarriez Windows. Cliquez ici pour revenir en 5K60."],

@@ -141,7 +141,7 @@
     },
     "guide": {
       "in": ["La app está aquí dentro", "Haz clic en ^ para ver este icono. El icono abre el panel y puedes arrastrarlo a la barra de tareas."],
-      "out": ["La app está aquí", "Haz clic en este icono para abrir el panel, o con el botón derecho para ver más."],
+      "out": ["La app está aquí", "Haz clic en este icono de la barra de tareas para abrir el panel, o con el botón derecho para ver más."],
       "ok": "Entendido"
     },
     "body": {
@@ -410,7 +410,7 @@
       "multi": ["Desconecta la otra pantalla externa", "Hay otra pantalla externa conectada. Así no se puede reparar."],
       "stuck": ["La reparación no avanza", "Lleva un rato sin avanzar. Haz clic para detenerla."],
       "auto": ["Reparación automática en marcha", "La pantalla externa se queda en negro varias veces. Deja el cable conectado. ¿Mal momento? Haz clic para detenerla."],
-      "first": ["La app Studio Display está lista", "El icono está en el ^, a la derecha de la barra de tareas. Puedes arrastrarlo fuera."],
+      "first": ["La app Studio Display está lista", "El icono está en el ^ de la barra de tareas. Puedes arrastrarlo fuera."],
       "hung": ["La app se bloqueó y se ha reiniciado", "Los ajustes no han cambiado. Haz clic para ver cómo está todo."],
       "restarted": ["La app se había cerrado y ya funciona de nuevo", "Los ajustes no han cambiado. Haz clic para ver cómo está todo."],
       "soft": ["Usando la imagen básica", "2560 × 1440 hasta que reconectes el cable o inicies Windows. Haz clic para volver a 5K60."],

@@ -9,7 +9,8 @@
   driver that a repair has installed. It needs Windows 11, version 24H2 or later.
 - After the installation, a small sheet above the taskbar points at the `^` behind
   which Windows puts the icon, or at the icon itself if it stands on the taskbar.
-  It also comes when an account starts the tray for the first time.
+  It also comes when an account starts the tray for the first time. Where it would
+  cover the setup window, it waits until that is closed.
 - If you refuse the permission for the automatic repair at an update, the task of
   the earlier version is not used any more.
 - Every window can be seen coming and going, unless Windows is set to show no

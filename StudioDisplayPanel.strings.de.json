@@ -139,7 +139,7 @@
     },
     "guide": {
       "in": ["Hier steckt die App", "Ein Klick auf ^ zeigt dieses Symbol. Es öffnet die Übersicht, und Sie können es auf die Taskleiste ziehen."],
-      "out": ["Hier ist die App", "Ein Klick auf dieses Symbol öffnet die Übersicht, ein Rechtsklick das Menü."],
+      "out": ["Hier ist die App", "Ein Klick auf dieses Symbol in der Taskleiste öffnet die Übersicht, ein Rechtsklick das Menü."],
       "ok": "Verstanden"
     },
     "body": {
@@ -405,7 +405,7 @@
       "multi": ["Bitte den anderen Monitor trennen", "Noch ein externer Monitor ist angeschlossen. So geht die Reparatur nicht."],
       "stuck": ["Die Reparatur hängt", "Seit Längerem tut sich nichts. Klicken Sie hier, um die Reparatur zu stoppen."],
       "auto": ["Automatische Reparatur läuft", "Das Bild wird mehrmals schwarz. Kabel bitte stecken lassen. Passt es gerade nicht? Klicken Sie hier, um die Reparatur zu stoppen."],
-      "first": ["Die App „Studio Display“ ist installiert", "Das Symbol steckt hinter dem ^ rechts in der Taskleiste. Sie können es herausziehen."],
+      "first": ["Die App „Studio Display“ ist installiert", "Das Symbol steckt hinter dem ^ in der Taskleiste. Sie können es herausziehen."],
       "hung": ["Die App hing und wurde neu gestartet", "Ihre Einstellungen sind unverändert. Klicken Sie hier, um den aktuellen Stand zu sehen."],
       "restarted": ["Die App war beendet und läuft wieder", "Ihre Einstellungen sind unverändert. Klicken Sie hier, um den aktuellen Stand zu sehen."],
       "soft": ["Ersatzbild aktiv", "2560 × 1440, bis Sie das Kabel neu einstecken oder Windows starten. Klicken Sie hier, um zu 5K60 zurückzukehren."],

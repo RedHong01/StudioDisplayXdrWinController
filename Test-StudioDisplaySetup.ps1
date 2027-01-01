@@ -91,13 +91,13 @@ function Remove-StudioDisplayDesktopEntry { Add-Sign "no desktop" }
 function Remove-StudioDisplayUninstallEntry { Add-Sign "not listed" }
 function Get-StudioDisplayWindowsLanguage { "en-US" }
 # The program takes what it is asked for after some seconds, or at once.
-function Write-StudioDisplayPanelRequest { param([string]$Root, [string]$Show = "panel") Add-Sign "show $Show"; $script:fakeAsked = [DateTime]::UtcNow }
-function Test-StudioDisplayPanelRequest { param([string]$Root) ([DateTime]::UtcNow - $script:fakeAsked).TotalSeconds -lt [double]$env:FAKE_TAKES }
+function Write-StudioDisplayPanelRequest { param([string]$Root, [string]$Show = "panel", [int[]]$Beside) if ($Beside.Count -ne 4 -or $Beside[2] - $Beside[0] -lt 600 -or $Beside[3] - $Beside[1] -lt 500) { Add-Sign "beside $Beside" }; Add-Sign "show $Show$(if (-not [IO.File]::Exists("$Root\StudioDisplayManager.ps1") -or $Root -notlike "*\Local\*") { ' elsewhere' })"; $script:fakeAsked = [DateTime]::UtcNow; $script:fakeRoot = $Root }
+function Test-StudioDisplayPanelRequest { param([string]$Root) $Root -ne $script:fakeRoot -or ([DateTime]::UtcNow - $script:fakeAsked).TotalSeconds -lt [double]$env:FAKE_TAKES }
 function Remove-Item { [CmdletBinding()] param([string[]]$LiteralPath, [switch]$Recurse, [switch]$Force) foreach ($path in $LiteralPath) { if ($path -like "HKCU:*") { Add-Sign "no notices" } else { Microsoft.PowerShell.Management\Remove-Item -LiteralPath $path -Recurse:$Recurse -Force:$Force -ErrorAction $ErrorActionPreference } } }
 '@
     Set-Fake "StudioDisplayQuiet.ps1" 'function Restore-StudioDisplayMakerNotice { Add-Sign "notices of others back" }'
     Set-Fake "Stop-StudioDisplayManager.ps1" ". `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; Add-Sign 'stop'; if (`$env:FAKE_STOP -eq '1') { exit 1 }; Write-Host 'Studio Display XDR Win Controller stopped.'; exit 0" -Whole
-    Set-Fake "Start-StudioDisplayManager.ps1" "param([switch]`$OpenPanel) . `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; [IO.File]::WriteAllText(`"`$env:FAKE\StudioDisplayManager`", ''); Add-Sign `"start`$(if (`$OpenPanel) { ' and open' })`"" -Whole
+    Set-Fake "Start-StudioDisplayManager.ps1" "param([switch]`$OpenPanel) . `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; if (`$env:FAKE -notlike '*never.fake') { [IO.File]::WriteAllText(`"`$env:FAKE\StudioDisplayManager`", '') }; Add-Sign `"start`$(if (`$OpenPanel) { ' and open' })`"" -Whole
     Set-Fake "Register-StudioDisplayAutoRepairTask.ps1" "param(`$TaskName, `$AppName, `$InstallRoot, `$UserSid, [switch]`$Quiet) . `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; if (`$UserSid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { exit 5 }; if (`$env:FAKE -like '*foreign.fake') { exit 6 }; [IO.File]::WriteAllText(`"`$env:FAKE\task`", ''); Add-Sign 'task'" -Whole
     Set-Fake "Remove-StudioDisplayLocalSigningCertificate.ps1" ". `"`$PSScriptRoot\StudioDisplayProcess.ps1`"; Add-Sign 'no certificate'; [IO.File]::Delete(`"`$env:FAKE\certificate`")" -Whole
     Set-Fake "Install-StudioDisplayManager.ps1" "" @{ "    Register-AutoStart`n    Remove-StartupShortcuts" = "    Add-Sign 'autostart'" }
@@ -110,7 +110,7 @@ function Remove-Item { [CmdletBinding()] param([string[]]$LiteralPath, [switch]$
     Set-Fake "StudioDisplaySetup.ps1" "" @{ '$service.GetFolder("\").GetTask("Studio Display XDR Win Controller Auto Repair")' = 'Get-ScheduledTask'
         '"StudioDisplaySetupWindow"' = '"StudioDisplaySetupWindowTest$([IO.Path]::GetFileName($env:FAKE))"'; '"$env:SystemRoot\System32\DriverStore\FileRepository"' = '"$env:FAKE\store"'
         '[Environment]::OSVersion.Version.Build -lt 26100' = '$env:FAKE -like "*older.fake"'
-        '$setup.Waits.Elapsed.TotalSeconds -ge 20' = '$setup.Waits.Elapsed.TotalSeconds -ge $(if ($env:FAKE -like "*never.fake") { 1.5 } else { 20 })'
+        '$setup.Waits.Elapsed.TotalSeconds -ge 20' = '$setup.Waits.Elapsed.TotalSeconds -ge $(if ($env:FAKE -match "(never|stuck)\.fake$") { 1.5 } else { 20 })'
         '[Windows.Threading.Dispatcher]::Run()' = @'
 $plan = New-Object Collections.Generic.Queue[string] (, [string[]]$env:FAKE_PLAN.Split(";"))
 $hand = New-Object Windows.Threading.DispatcherTimer
@@ -214,10 +214,13 @@ $hand.Start()
     # --- the program needs some seconds for its windows, or does not answer at all
     $slow = Start-Case "slow" "setup:go;setup:open" -With @{ Takes = "1.2" }
     $never = Start-Case "never" "setup:go;setup:open;win:close" -With @{ Takes = "99" }
+    $stuck = Start-Case "stuck" "setup:go;setup:open;win:close" -With @{ Takes = "99" }
     $ended = Start-Case "ended" "setup:go;gone;setup:open"
-    foreach ($case in $slow, $never, $ended) { Complete-Case $case }
+    foreach ($case in $slow, $never, $stuck, $ended) { Complete-Case $case }
     Assert-That "the window says that it is installed when the program is ready, and it stays until the panel is there" ($slow.Asks -like "ask False setup:go / run False* / run True / done False setup:open / done True*" -and $slow.Asks -notlike "*done True / done False setup:open*" -and $slow.Signs -like "*,start,show guide,show panel") "$($slow.Asks) | $($slow.Signs)"
-    Assert-That "it does not wait for ever, and then says that the program has not started" ($never.Asks -like "* / run True / done False setup:open / done True / done False setup:open" -and $never.Text -eq "It has not started yet. Choose $([char]0x201C)Open panel$([char]0x201D), or sign in to Windows again.") "$($never.Asks) | $($never.Text)"
+    $again = "* / run True / done False setup:open / done True / done False setup:open"
+    Assert-That "it does not wait for ever, and then says that the program has not started" ($never.Asks -like $again -and $never.Text -eq "It has not started yet. Choose $([char]0x201C)Open panel$([char]0x201D), or sign in to Windows again." -and $never.Signs -like "*,start,show guide,*start*") "$($never.Asks) | $($never.Text) | $($never.Signs)"
+    Assert-That "it does not say so of a program that runs and only does not answer" ($stuck.Asks -like $again -and $stuck.Text -like "Its icon is at the right end of the taskbar.*") "$($stuck.Asks) | $($stuck.Text)"
     Assert-That "a program that has been ended meanwhile is started again" ($ended.Signs -match ",start,show guide,(start,show panel|show panel,start)$") $ended.Signs
 
     # --- again, and away. Each of these goes on with a profile from above.

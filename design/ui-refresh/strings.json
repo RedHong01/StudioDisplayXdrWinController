@@ -141,7 +141,7 @@
     },
     "guide": {
       "in": ["小工具在这里", "点 ^ 就能看到这个图标。点图标打开面板，也可以把它拖到任务栏上。"],
-      "out": ["小工具在这里", "点这个图标打开面板，点右键有更多。"],
+      "out": ["小工具在这里", "点任务栏上的这个图标打开面板，点右键有更多。"],
       "ok": "知道了"
     },
     "body": {
@@ -410,7 +410,7 @@
       "multi": ["请拔掉另一台显示器", "还接着别的显示器，没办法修。"],
       "stuck": ["修复卡住了", "很久没有新进度。点这里可以结束它。"],
       "auto": ["正在自动修复", "屏幕会黑几次，先别拔线。现在不方便，点这里就能停下。"],
-      "first": ["Studio Display 小工具已经装好", "图标在任务栏右下角的 ^ 里，可以拖出来。"],
+      "first": ["Studio Display 小工具已经装好", "图标在任务栏的 ^ 里，可以拖出来。"],
       "hung": ["刚才卡住了，已经恢复", "小工具自己重启了一次，设置没有变。点这里看现在的情况。"],
       "restarted": ["刚才意外停了，已经重新打开", "小工具自己重启了一次，设置没有变。点这里看现在的情况。"],
       "soft": ["已经换成兼容画面", "2560 × 1440，保持到重新接线或开机。点这里恢复 5K60。"],
@@ -564,7 +564,7 @@
     },
     "guide": {
       "in": ["The app is in here", "Click ^ to see this icon. The icon opens the panel, and you can drag it onto the taskbar."],
-      "out": ["The app is here", "Click this icon to open the panel, or right-click it for more."],
+      "out": ["The app is here", "Click this icon on the taskbar to open the panel, or right-click it for more."],
       "ok": "Got it"
     },
     "body": {
@@ -833,7 +833,7 @@
       "multi": ["Please unplug the other display", "The repair cannot run while it is connected."],
       "stuck": ["The repair is not moving", "No progress for a while. Click to end it."],
       "auto": ["Repairing by itself", "The screen goes black a few times. Keep the cable in. Not a good time? Click to stop it."],
-      "first": ["The Studio Display app is ready", "The icon is behind the ^ at the right end of the taskbar. You can drag it out."],
+      "first": ["The Studio Display app is ready", "The icon is behind the ^ on the taskbar. You can drag it out."],
       "hung": ["The app was stuck and has restarted", "Your settings are unchanged. Click to see how things are."],
       "restarted": ["The app had stopped and is running again", "Your settings are unchanged. Click to see how things are."],
       "soft": ["Using the fallback picture", "2560 × 1440 until you replug or restart. Click to go back to 5K60."],

@@ -110,6 +110,8 @@ public static class TestWindows {
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, ref Edges l);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")] static extern IntPtr Ask(IntPtr window, int message, IntPtr w, IntPtr l);
+    public static int Clicked(IntPtr window) { return Ask(window, 0x21, window, new IntPtr((0x201 << 16) | 1)).ToInt32(); } // what Windows asks before a click brings a window to the front
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Edges edges);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetLong(IntPtr window, int index);
     public static void Key(IntPtr window, int key, bool down, bool again) { PostMessage(window, down ? 0x100 : 0x101, new IntPtr(key), new IntPtr(down ? (again ? 0x40000001 : 1) : unchecked((int)0xC0000001))); }
@@ -1334,6 +1336,8 @@ function Test-Hint {
 
 function Test-Guide {
     . (Join-Path $SourceRoot "StudioDisplayShell.ps1") # the icon that it shows
+    $clicks = foreach ($case in @($true, 120, 30), @($false, 120, 30), @($true, 90, 30), @($true, 120, 70)) { Test-GuideClicked @{ Near = New-Object Drawing.Rectangle 100, 10, 64, 48 } $case[0] (New-Object Drawing.Point $case[1], $case[2]) }
+    Assert-Same "Only a press on the place counts as one" "True False False False" "$clicks"
     function Test-GuideClicked { param([hashtable]$Layer) $clicked = $script:guideClicked; $script:guideClicked = $false; $clicked }
     $script:guideClicked = $false
     $script:guideLooks = 0
@@ -1343,17 +1347,19 @@ function Test-Guide {
     $place = { param([double]$Middle, [double]$Top = $work.Bottom) New-Object Drawing.Rectangle ([int]($Middle - 16 * $scale)), ([int]$Top), ([int](32 * $scale)), ([int](48 * $scale)) }
     $model = { param([string]$Language = "zh-CN", [bool]$Out) Get-StudioDisplayPanelGuideModel -State (New-State "" $Language) -Out $Out }
     $at = $work.Right - 340 * $scale
-    $shown = Show-StudioDisplayGuide -Model (& $model) -Near (& $place $at) -Look { $script:guideLooks++ }
+    $near = { $script:guidePlace }
+    $script:guidePlace = & $place $at
+    $shown = Show-StudioDisplayGuide -Model (& $model) -Near $near -Look { $script:guideLooks++ }
     $layer = $studioDisplayGuideView
     Wait-Look 60
     $style = [TestWindows]::GetLong((Get-Handle $layer), -20).ToInt64()
     Assert-Same "The guide takes no focus, is not in Alt+Tab and is on top, and its link can be clicked" "True True False 134217856 True" "$shown $($box.Content.IsKeyboardFocused) $($layer.Window.IsActive) $($style -band 0x080000A0) $($layer.Window.Topmost)"
     Assert-Same "It is read out" (& $model).say $layer.Parts.Say.Text
 
-    # Where the line ends, for every place of the icon: at both ends of the taskbar and in between.
-    $wrong = foreach ($middle in ($work.Left + 40 * $scale), ($work.Left + 300 * $scale), ($work.Left + $work.Width / 2), $at, ($work.Right - 60 * $scale)) {
-        Hide-StudioDisplayGuide -Now
-        [void](Show-StudioDisplayGuide -Model (& $model) -Near (& $place $middle))
+    # Where the line ends, for every place of the icon: at both ends of the taskbar and in between. The guide follows when the screens
+    # or the taskbar have changed.
+    $ends = {
+        param([double]$Middle)
         $layer.Window.UpdateLayout()
         $parts = $layer.Parts
         $square = $parts.Square.PointToScreen([Windows.Point]::new(7.5, 15))
@@ -1361,38 +1367,101 @@ function Test-Guide {
         $from = $parts.Sheet.PointToScreen([Windows.Point]::new(0, 0))
         $to = $parts.Sheet.PointToScreen([Windows.Point]::new($parts.Sheet.ActualWidth, $parts.Sheet.ActualHeight))
         $corner = $parts.Across.PointToScreen([Windows.Point]::new($parts.Across.ActualWidth, 0)).X - $parts.Drop.PointToScreen([Windows.Point]::new(3, 0)).X
-        if ([Math]::Abs($square.X - $middle) -gt 1.5 * $scale -or [Math]::Abs($foot.Y - $work.Bottom) -gt 1 -or $from.X -lt $work.Left -or $to.X -gt $work.Right -or $foot.X -gt $to.X -or [Math]::Abs($corner) -gt 1) { "$middle`: square $square, foot $foot, sheet $from to $to, corner $corner" }
+        if ([Math]::Abs($square.X - $Middle) -gt 1.5 * $scale -or [Math]::Abs($foot.Y - $work.Bottom) -gt 1 -or $from.X -lt $work.Left -or $to.X -gt $work.Right -or $foot.X -gt $to.X -or [Math]::Abs($corner) -gt 1) { "$Middle`: square $square, foot $foot, sheet $from to $to, corner $corner" }
+        # The setup window stands on the left of it, so it goes as far to the right as the line or the screen allows.
+        $straight = [Math]::Abs($Middle - $from.X - 25.5 * $scale) -le 1.5 * $scale
+        if (-not $straight -and [Math]::Abs($work.Right - $to.X - 12 * $scale) -gt 1.5 * $scale -and $from.X -gt $work.Left + 1) { "$Middle`: the sheet could stand further to the right than $to" }
     }
-    Assert-None "Its line always ends above the icon, and all of it stands on the screen" 5 $wrong
+    $wrong = foreach ($middle in ($work.Left + 40 * $scale), ($work.Left + 300 * $scale), ($work.Left + $work.Width / 2), $at, ($work.Right - 60 * $scale)) {
+        Hide-StudioDisplayGuide -Now
+        $script:guidePlace = & $place $middle
+        [void](Show-StudioDisplayGuide -Model (& $model) -Near $near)
+        & $ends $middle
+        $script:guidePlace = & $place ($work.Left + $work.Width - ($middle - $work.Left))
+        Move-StudioDisplayGuide
+        & $ends ($work.Left + $work.Width - ($middle - $work.Left))
+    }
+    $script:guidePlace = & $place $at
+    Assert-None "Its line always ends above the icon, also when that has moved, and all of it stands on the screen" 10 $wrong
+
+    # The corners of the line, in pixels, for every scale of Windows and wherever the icon is.
+    $wrong = @()
+    $count = 0
+    foreach ($size in 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0) {
+        foreach ($step in 0..20) {
+            $count++
+            $lines = Get-GuideLines (200 + 0.37 * $step) (240 + 0.41 * $step) 52 $size
+            $px = @{}
+            foreach ($line in $lines.GetEnumerator()) { $px[$line.Key] = @(foreach ($value in $line.Value) { [Math]::Round($value * $size, 6) }) }
+            $down, $across, $drop, $square, $leg = $px.Down, $px.Across, $px.Drop, $px.Square, $px.Leg
+            $whole = -not @($px.Values | ForEach-Object { $_ } | Where-Object { [Math]::Abs($_ - [Math]::Round($_)) -gt 0.001 })
+            $meet = $down[0] -eq $across[0] -and $down[1] + $down[3] -eq $across[1] + $across[3] -and $across[0] + $across[2] -eq $drop[0] + $drop[2] -and $across[1] -eq $drop[1] -and $drop[1] + $drop[3] -eq $square[1]
+            $middle = $drop[0] - $square[0] -eq $square[0] + $square[2] - $drop[0] - $drop[2] -and $drop[0] - $leg[0] -eq $leg[0] + $leg[2] - $drop[0] - $drop[2]
+            if (-not $whole -or -not $meet -or -not $middle) { $wrong += "[$size $step] whole $whole, meet $meet, middle $middle" }
+        }
+    }
+    Assert-None "At every scale the parts of its line meet on whole pixels, and the square stands in the middle" $count $wrong
+
+    # Other screens: width, height, scale, and whether the guide has room beside the setup window, which stands in the middle. And
+    # with the largest letters, all of it still stands on the screen.
+    $wrong = & {
+        function Get-LookScreen { param($Near) @{ Work = New-Object Drawing.Rectangle 0, 0, $screen[0], ($screen[1] - 48 * $screen[2]); Found = $true; Scale = $screen[2] } }
+        foreach ($screen in @(5120, 2880, 2.0, $true), @(1920, 1080, 1.0, $true), @(1920, 1080, 1.25, $true), @(1920, 1080, 1.5, $false), @(1366, 768, 1.0, $false), @(2880, 1800, 2.0, $false), @(1366, 768, 1.5, $false), @(1080, 1920, 1.5, $false)) {
+            $size = $screen[2]
+            $low = $screen[1] - 48 * $size
+            $there = New-Object Drawing.Rectangle ([int]($screen[0] - 354 * $size)), ([int]$low), ([int](32 * $size)), ([int](48 * $size))
+            $window = [Drawing.Rectangle]::FromLTRB($screen[0] / 2 - 340 * $size, $low / 2 - 292 * $size, $screen[0] / 2 + 340 * $size, $low / 2 + 292 * $size)
+            $room = Test-StudioDisplayGuideRoom $there $window
+            if ($room -ne $screen[3]) { "$screen has room: $room" }
+            $studioDisplayTheme.TextScale = 2.25
+            $most = Get-GuideRoom $there 340 282
+            $studioDisplayTheme.TextScale = 0
+            if ($most.Floor - 282 * $most.Unit -lt 0 -or $most.Right - 340 * $most.Unit -lt 0 -or $most.Right -gt $screen[0]) { "$screen with large letters: $($most.Right) $($most.Unit)" }
+        }
+    }
+    Assert-None "Where it would cover the setup window, it knows that, and large letters do not push it off a small screen" 8 $wrong
+
+    # The icon that it shows: the same rectangles as in the taskbar, in the colours of the window.
+    $colors = foreach ($dark in $false, $true) {
+        Set-StudioDisplayTheme -Dark $dark -HighContrast $false
+        foreach ($key in "ok", "act", "fail") { Set-GuideIcon $layer $key; "$key $($layer.Parts.Icon.Children.Count) $(($layer.Parts.Icon.Children | ForEach-Object { "$($_.Fill.Color)" } | Select-Object -Unique) -join ' ')" }
+    }
+    Set-GuideIcon $layer "ok"
+    $before = "$($layer.Parts.Icon.Children[0].Fill.Color)"
+    Set-StudioDisplayTheme -Dark $false -HighContrast $false
+    Assert-Same "It shows the icon in its own colours, and follows when Windows changes from dark to light" ("ok 3 #FF001122, act 6 #FF001122 #FFF4A000, fail 5 #FF001122 #FFFF514D, ok 3 #FFF8F7F5, act 6 #FFF8F7F5 #FFF4A000, fail 5 #FFF8F7F5 #FFFF514D | #FFF8F7F5 #FF001122") "$($colors -join ', ') | $before $($layer.Parts.Icon.Children[0].Fill.Color)"
 
     $all = $others + @("en", "zh-CN")
     $wrong = foreach ($size in 1.0, 2.25) {
         $studioDisplayTheme.TextScale = $size
         foreach ($language in $all) {
-            foreach ($out in $false, $true) {
+            foreach ($out in $false, $false, $true) { # the same text twice, and then another one
                 Hide-StudioDisplayGuide -Now
-                [void](Show-StudioDisplayGuide -Model (& $model $language $out) -Near (& $place $at))
+                [void](Show-StudioDisplayGuide -Model (& $model $language $out) -Near $near)
                 $layer.Window.UpdateLayout()
                 foreach ($cut in [TestLook]::Cut($layer.Parts.Sheet)) { "[$language $out $size] $cut" }
                 $edges = [StudioDisplayLook.Native]::Where($layer.Window)
                 $from = $layer.Parts.Sheet.PointToScreen([Windows.Point]::new(0, 0))
                 if ($edges.Bottom -ne $work.Bottom -or $from.X -lt $work.Left -or $from.Y -lt $work.Top) { "[$language $out $size] $from, $($edges.Bottom)" }
+                if ([Math]::Abs($layer.Parts.Sheet.ActualHeight - $layer.High) -gt 1) { "[$language $out $size] $($layer.Parts.Sheet.ActualHeight) high, but the leg begins at $($layer.High)" }
                 $icon = $layer.Parts.Icon.PointToScreen([Windows.Point]::new(0, 24)).Y; $text = $layer.Parts.Text.PointToScreen([Windows.Point]::new(0, 0)).Y
                 if ($icon -gt $text) { "[$language $out $size] the icon reaches into the text" }
             }
         }
     }
     $studioDisplayTheme.TextScale = 0
-    Assert-None "It shows every text whole, also with large letters" ($all.Count * 4) $wrong
+    Assert-None "It shows every text whole, also with large letters, and the leg begins where the sheet ends" ($all.Count * 6) $wrong
 
     Hide-StudioDisplayGuide -Now
-    $none = "$(Show-StudioDisplayGuide -Model (& $model)) $(Show-StudioDisplayGuide -Model (& $model) -Near (& $place $at ($work.Top)))"
+    $none = foreach ($where in $null, (& $place $at $work.Top)) { $script:guidePlace = $where; Show-StudioDisplayGuide -Model (& $model) -Near $near }
     Assert-Same "It does not come when nobody knows where the icon is, or when the taskbar is not below" "False False False" "$none $(Test-StudioDisplayGuideShown)"
+    $script:guidePlace = & $place $at
 
-    $show = { [void](Show-StudioDisplayGuide -Model (& $model) -Near (& $place $at) -Look { $script:guideLooks++ }) }
+    $show = { [void](Show-StudioDisplayGuide -Model (& $model) -Near $near -Look { $script:guideLooks++ }) }
     Test-Passing $layer $show { Hide-StudioDisplayGuide } "The guide"
     & $show
     $link = $layer.Parts.Acts.Children[0]
+    Assert-Same "Its link does not take the focus" "False True" "$($link.Focus()) $($box.Content.IsKeyboardFocused)"
     $link.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent, $link))
     $closed = "$($link.Content.Text) $(Test-StudioDisplayGuideShown)"
     $script:guideClicked = $true # before it comes
@@ -1402,6 +1471,25 @@ function Test-Guide {
     $script:guideClicked = $true
     Wait-Look 250
     Assert-Same "Its link closes it, and so does a click on the place that it points at, but no earlier one" "$((& $model).act) False True False" "$closed $(Test-StudioDisplayGuideShown)"
+    Assert-Timed "The square at the end of its line knocks three times and rests in between" "3 True" {
+        Set-Still $false
+        & $show
+        $size = [StudioDisplayLook.Motion]::Size($layer.Parts.Square)
+        $knocks = $large = $looks = 0
+        $was = 1.0
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        while ($watch.ElapsedMilliseconds -lt 3800) {
+            Wait-Look 15
+            $now = $size.ScaleX
+            if ($now -gt $was + 0.1) { $knocks++ }
+            if ($now -gt 1.05) { $large++ }
+            $looks++
+            $was = $now
+        }
+        Hide-StudioDisplayGuide -Now
+        Set-Still $true
+        "$knocks $($large -lt 0.4 * $looks)"
+    }
     Assert-Timed "It leaves by itself when its time is over. Until then the tray is called several times a second" "True False True" {
         $layer.Limit = 0.6
         $script:guideLooks = 0
@@ -1413,10 +1501,18 @@ function Test-Guide {
         "$(Test-StudioDisplayGuideShown) $($looks -ge 2)"
         $layer.Limit = 60.0
     }
-    & $show
-    [TestWindows]::Screens((Get-Handle $layer))
-    Wait-Look 900
-    Assert-Same "When the screens change, nobody knows where the icon is, and it goes" "False True" "$(Test-StudioDisplayGuideShown) $($box.Content.IsKeyboardFocused)"
+    # The setup window does this while it waits for the panel, and may do so more than once.
+    $asks = foreach ($raises in $false, $false, $true, $true) { [StudioDisplayLook.Native]::Raises($box, $raises); [TestWindows]::Clicked((New-Object Windows.Interop.WindowInteropHelper $box).Handle) }
+    Assert-Same "A window can be kept from coming to the front when it is clicked" "3 3 1 1" "$asks"
+    $after = foreach ($where in (& $place ($at - 200 * $scale)), (& $place $at $work.Top)) {
+        & $show
+        $was = [StudioDisplayLook.Native]::Where($layer.Window).Left
+        $script:guidePlace = $where
+        [TestWindows]::Screens((Get-Handle $layer))
+        Wait-Look 900
+        "$(Test-StudioDisplayGuideShown) $([Math]::Round(([StudioDisplayLook.Native]::Where($layer.Window).Left - $was) / $scale))"
+    }
+    Assert-Same "When the screens change, it follows the icon, or goes when the taskbar is no longer below" "True -200, False 0 True" "$($after -join ', ') $($box.Content.IsKeyboardFocused)"
     $box.Close()
 }
 
