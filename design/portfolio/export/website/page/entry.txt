@@ -23,7 +23,7 @@
 "/dropline": {
   summary: "A tray app for an Apple Studio Display XDR.",
   intro: pair("Dropline is a tray app for Windows 11. It makes an external Apple Studio Display XDR work well with a laptop.", "悬线是 Windows 11 上的托盘小工具，让外接的 Apple Studio Display XDR 和笔记本好好配合。"),
-  facts: [["For","Apple Studio Display XDR"],["System","Windows 11, so far tested on one computer"],["Price","Free and open source, MIT License"],["Download","Coming soon on GitHub"]],
+  facts: [["For","Apple Studio Display XDR"],["System","Windows 11 24H2 or later, so far tested on one computer"],["Price","Free and open source, MIT License"],["Download","GitHub","https://github.com/RedHong01/StudioDisplayXdrWinController/releases/latest"]],
   lead: { kind: "pictures", items: [
     { image: "assets/case-study/dropline/poster-zh.png", alt: "The poster in Chinese", caption: null, span: 6 },
     { image: "assets/case-study/dropline/poster-en.png", alt: "The poster in English", caption: null, span: 6 },
